@@ -59,7 +59,7 @@ Save this as `case.json` beside a trusted local `shop.sqlite` database:
 planbench-sqlite compare case.json --json report.json --html report.html
 ```
 
-The database path is relative to the case file, not your shell's directory. Existing report files are refused unless `--force` is supplied. Inputs and SQLite sidecars cannot be chosen as outputs, even with `--force`. On filesystems that do not support hard links, exclusive report publication can fail explicitly; no report is silently overwritten.
+The database path is relative to the case file, not your shell's directory. Existing report files are refused unless `--force` is supplied. Inputs and SQLite sidecars cannot be chosen as outputs, even with `--force`. JSON and HTML are staged together, existing destinations are backed up, and ordinary publication failures roll back both files. If rollback itself fails, clearly named `*.planbench-recovery-*.bak` files are retained and the command exits 2. This is ordinary-failure rollback, not crash atomicity. On filesystems that do not support hard links, exclusive report publication can fail explicitly; no report is silently overwritten.
 
 You can also compare two different SELECT queries by changing `candidate.sql` and its bound parameters. Candidate indexes are optional. Only ordinary nonunique indexes over explicitly named existing columns are supported. There is no arbitrary setup SQL or source migration.
 
@@ -91,7 +91,7 @@ planbench-sqlite suite suite.json --json suite-report.json --html suite-report.h
 
 Every case is accounted for, in input order. Any invalid, blocked, timed-out or unrun case makes the suite inconclusive (exit 2); otherwise any difference gives exit 1; only all equivalent gives exit 0. There is no averaging away failures or passing empty suites. Each case takes an **independent snapshot**; this is not a common snapshot across the entire suite.
 
-Manifests allow 1–50 unique cases, unique IDs and no repeated file aliases. Paths are relative to the manifest. Input preflight is byte-bounded (2 MB each / 16 MB total), and the run has a cooperative overall time budget. Input-budget exhaustion rejects the entire preflight before outputs, rather than publishing from an incomplete protection inventory. Output protection covers the manifest, every case and every identifiable database/sidecar, including invalid cases.
+Manifests allow 1–50 unique cases, unique IDs and no repeated file aliases. Paths are relative to the manifest. Input preflight is byte-bounded (2 MB each / 16 MB total) and remains outside per-case execution. Each case runs in a fresh spawned worker with a hard outer deadline; worker startup observation, IPC and shutdown consume that deadline. Input-budget exhaustion rejects the entire preflight before outputs, rather than publishing from an incomplete protection inventory. Output protection covers the manifest, every case and every identifiable database/sidecar, including invalid cases.
 
 The demo also generates `suite-clean.json`, `suite-different.json` and `suite-inconclusive.json` with actual expected exit codes 0, 1 and 2. The [example suite report](docs/suite.html) comes from the real generated inconclusive suite, not a hand-authored mockup.
 
@@ -115,11 +115,12 @@ read-only source ── SQLite backup ── consistent snapshot
                                       ├─ fresh baseline clone ── plan + query ─┐
                                       └─ fresh candidate clone + indexes ────┤
                                               exact bounded row comparison ──┴─ JSON / HTML
+                     spawned worker + hard outer deadline around the full pipeline
 ```
 
 - Uses SQLite backup rather than copying the main file and accidentally losing committed WAL data.
 - Uses a deny-by-default SQL authorizer before preparing user SQL. Writes, PRAGMA, ATTACH, unknown functions and extension loading are rejected.
-- Limits snapshot bytes, result rows, encoded result bytes, progress callbacks and cooperative elapsed time. Incomplete runs remain inconclusive.
+- Limits snapshot bytes, result rows, encoded result bytes and progress callbacks. The CLI and suite use a spawned worker with a hard outer deadline around snapshot, index, query, comparison and IPC; incomplete runs remain inconclusive.
 - Preserves SQLite's raw plan fields and version instead of treating `EXPLAIN QUERY PLAN` strings as a stable API.
 - Adds indexes only on the disposable candidate clone. Existing statistics are retained; no `ANALYZE`, cache flushing or production configuration changes are performed.
 - Produces script-free HTML with escaped content, keyboard-accessible disclosure panels, responsive layout and no remote resources.
@@ -137,7 +138,7 @@ The differentiation is the complete experiment workflow, not a new database algo
 
 ## Limits, privacy and maturity
 
-This is an early, narrowly scoped tool for **trusted local ordinary SQLite databases**. It is not a sandbox for malicious database files or SQL denial-of-service attacks. Limits are cooperative: a native operation can delay cancellation. Native SQLite allocations and Python container overhead are not a hard resident-memory cap. SQLite may manage WAL shared-memory sidecars while reading a source.
+This is an early, narrowly scoped tool for **trusted local ordinary SQLite databases**. It is not a sandbox for malicious database files or SQL denial-of-service attacks. The hard watchdog terminates and reaps a worker at the outer deadline, but OS scheduling, kernel I/O and process startup are not real-time guarantees. Native SQLite allocations and Python container overhead are not a hard resident-memory cap. SQLite may manage WAL shared-memory sidecars while reading a source.
 
 Reports omit result rows and bound parameter values, but **SQL text, SQL literals, identifiers and the database basename remain visible**. Review them before sharing. No redaction engine can be inferred from the omission of rows. Virtual tables, loadable extensions, user-defined functions and nonfinite REAL results are unsupported.
 
@@ -149,16 +150,17 @@ No real-user adoption, production performance gain or cross-platform result is a
 import json
 from pathlib import Path
 from planbench_sqlite.engine import run_experiment
+from planbench_sqlite.watchdog import run_experiment_hard
 from planbench_sqlite.report import render_html
 
 case_file = Path("case.json")
 case = json.loads(case_file.read_text(encoding="utf-8"))
-report = run_experiment(case, base_dir=case_file.parent)
+report = run_experiment_hard(case, base_dir=case_file.parent, timeout_seconds=5.0)
 print(report["status"])
 # render_html(report) returns escaped, standalone HTML; it does not write files.
 ```
 
-For strict duplicate-key/nonfinite JSON rejection and output protection, use the CLI. The Python API validates the parsed dict and returns a report; structurally invalid dicts raise `ValueError`.
+For strict duplicate-key/nonfinite JSON rejection and output protection, use the CLI. The Python API validates the parsed dict and returns a report; structurally invalid dicts raise `ValueError`. `run_experiment_hard` uses `spawn`, bounds report IPC at 4 MiB, and fails closed on timeout, early exit or startup failure. Deadlines below 0.1 seconds fail closed without spawning because synchronous process creation cannot be interrupted. `run_experiment` remains available for trusted in-process callers; its elapsed-time checks are cooperative and are not a hard bound or sandbox.
 
 ## Develop
 
@@ -168,7 +170,7 @@ python -m unittest discover -s tests -v
 python scripts/mutation_check.py
 ```
 
-Tests execute real SQLite databases and real CLI subprocesses, including source-file protection, committed WAL data, result-type distinctions, duplicate multiplicity, incomplete runs and report injection strings. No paid service is needed. Build with `python -m pip install build` followed by `python -m build`.
+Tests execute real SQLite databases and real CLI subprocesses, including source-file protection, committed WAL data, result-type distinctions, duplicate multiplicity, incomplete runs and report injection strings. No paid service is needed. Build with `python -m pip install build==1.5.0 setuptools==78.1.0 wheel==0.45.1` followed by `python -m build`. See [validation evidence](docs/VALIDATION.md).
 
 MIT licensed. The implementation and demonstration data are original to this project; Python's bundled SQLite retains its own license terms. Development was AI-assisted; correctness claims must be supported by reproducible tests, not authorship claims.
 
@@ -195,10 +197,10 @@ planbench-sqlite compare demo-output/different.json
 Expected: The changed predicate produces different typed rows and exits 1.
 
 ### Evidence and coverage boundaries
-Evidence uses real SQLite databases, backup snapshots including committed WAL data, deny-by-default SQL authorization, strict typed row comparison, subprocess exit-code tests, output protection, and mutation checks. Results are one-snapshot evidence, not a proof that arbitrary SQL queries are equivalent.
+Evidence uses real SQLite databases, backup snapshots including committed WAL data, deny-by-default SQL authorization, strict typed row comparison, a spawned hard-deadline worker, subprocess exit-code tests, transactional output rollback, output protection, and mutation checks. Results are one-snapshot evidence, not a proof that arbitrary SQL queries are equivalent.
 
 ### Support status
 Version 0.2.0 supports Python 3.11+ with SQLite. It is an early, narrowly scoped tool for trusted local ordinary SQLite databases. Maintenance is best-effort with no SLA or production certification.
 
 ### Limitations
-It is not a sandbox for malicious databases or SQL denial of service. Limits are cooperative and not a hard RSS cap. Reports omit rows and bound values but retain SQL text, literals, identifiers, and the database basename.
+It is not a sandbox for malicious databases or SQL denial of service. The CLI hard watchdog is not a hard RSS cap or real-time OS guarantee; the in-process Python API remains cooperative. Reports omit rows and bound values but retain SQL text, literals, identifiers, and the database basename.

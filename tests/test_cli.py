@@ -1,4 +1,5 @@
-from contextlib import closing
+from contextlib import closing, redirect_stdout
+from io import StringIO
 import hashlib
 import json
 import os
@@ -8,11 +9,13 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 try:
-    from planbench_sqlite.cli import main
+    from planbench_sqlite import cli, watchdog
 except ImportError:
-    main = None
+    cli = watchdog = None
+main = cli.main if cli else None
 
 
 class CliTests(unittest.TestCase):
@@ -98,6 +101,15 @@ class CliTests(unittest.TestCase):
         self.assertEqual(self.invoke('compare', out / 'different.json').returncode, 1)
         self.assertEqual(self.invoke('compare', out / 'limited.json').returncode, 2)
         self.assertEqual(self.invoke('demo', '--out', out).returncode, 2)
+
+    def test_compare_uses_hard_watchdog_with_case_timeout(self):
+        self.assertIsNotNone(cli)
+        self.assertIsNotNone(watchdog)
+        with patch.object(cli, 'run_experiment_hard', wraps=watchdog.run_experiment_hard) as hard_run:
+            with redirect_stdout(StringIO()):
+                result = cli.main(['compare', str(self.case)])
+        self.assertEqual(result, 0)
+        self.assertEqual(hard_run.call_args.kwargs['timeout_seconds'], 5.0)
 
     def test_version_and_missing_command(self):
         self.assertEqual(self.invoke('--version').returncode, 0)

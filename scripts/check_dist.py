@@ -7,7 +7,8 @@ import tarfile
 from urllib.parse import unquote, urlsplit
 
 REQUIRED = {'README.md', 'README.zh-CN.md', 'LICENSE', 'CONTRIBUTING.md', 'CHANGELOG.md',
-            'docs/CONTRACT.md', 'docs/index.html', 'docs/different.html', 'docs/limited.html'}
+            'SECURITY.md', 'CODE_OF_CONDUCT.md',
+            'docs/CONTRACT.md', 'docs/VALIDATION.md', 'docs/index.html', 'docs/different.html', 'docs/limited.html'}
 
 
 def check_archive(path):

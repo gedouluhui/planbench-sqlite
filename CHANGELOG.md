@@ -4,6 +4,9 @@
 ## Unreleased
 
 - Align public governance, bilingual quickstarts, issue templates, and documentation validation.
+- Run CLI and suite experiments in spawned workers with hard outer deadlines, bounded IPC, fail-closed schema-1 evidence, and termination/reaping; retain the cooperative in-process API for trusted callers.
+- Publish paired JSON/HTML reports with staged backups and reverse-order rollback, retaining named recovery backups if restoration fails.
+- Pin external Actions to resolved commit SHAs and build tooling to tested exact versions; record reproducible validation evidence.
 ## 0.2.0 — Difference evidence and regression suites
 
 - Explain complete mismatches with exact row-occurrence counts, zero-based source positions, schema changes and bounded type evidence without exporting raw rows.

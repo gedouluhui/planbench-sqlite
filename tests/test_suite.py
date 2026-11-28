@@ -85,13 +85,14 @@ class SuiteTests(unittest.TestCase):
     def test_deadline_marks_current_timeout_and_remaining_not_run(self):
         plan = self.load()
         clock = [0.0]
-        original = suite.run_experiment
+        original = suite.run_experiment_hard
         def run_then_expire(*args, **kwargs):
             report = original(*args, **kwargs)
             clock[0] = 100.0
             return report
-        with patch.object(suite.time, 'monotonic', side_effect=lambda:clock[0]), patch.object(suite, 'run_experiment', side_effect=run_then_expire):
+        with patch.object(suite.time, 'monotonic', side_effect=lambda:clock[0]), patch.object(suite, 'run_experiment_hard', side_effect=run_then_expire) as hard_run:
             result = suite.run_suite(plan)
+        self.assertEqual(hard_run.call_args.kwargs['timeout_seconds'], 30.0)
         self.assertEqual(result['status'], 'inconclusive')
         self.assertEqual([x['execution'] for x in result['cases']], ['timeout','not_run','not_run'])
         self.assertEqual(result['counts']['not_run'], 2)
@@ -145,7 +146,7 @@ class SuiteTests(unittest.TestCase):
             (self.root/(name+'.json')).write_text(json.dumps(case), encoding='utf-8')
         self.definition['cases'] = [{'id': x, 'case': x+'.json'} for x in ('one', 'two')]
         self.save()
-        original = suite.run_experiment
+        original = suite.run_experiment_hard
         calls = []
         def run_then_change_database(*args, **kwargs):
             result = original(*args, **kwargs)
@@ -154,7 +155,7 @@ class SuiteTests(unittest.TestCase):
                 with closing(sqlite3.connect(self.root/'data.sqlite')) as con, con:
                     con.execute('UPDATE t SET x=x+1')
             return result
-        with patch.object(suite, 'run_experiment', side_effect=run_then_change_database):
+        with patch.object(suite, 'run_experiment_hard', side_effect=run_then_change_database):
             result = suite.run_suite(self.load())
         self.assertEqual([item['status'] for item in result['cases']], ['equivalent', 'different'])
         self.assertEqual(result['status'], 'different')

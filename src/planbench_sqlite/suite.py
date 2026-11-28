@@ -10,9 +10,9 @@ import sqlite3
 import time
 
 from . import __version__
-from .engine import run_experiment
 from .engine_config import DEFAULT_LIMITS, validate_config
 from .inputs import InputError, InputBudgetError, read_json
+from .watchdog import run_experiment_hard
 
 
 @dataclass
@@ -109,7 +109,7 @@ def suite_status(items):
 
 
 def run_suite(plan: SuitePlan):
-    """Run cases sequentially. Cooperative deadlines cannot guarantee hard limits."""
+    """Run cases sequentially under per-case hard worker deadlines."""
     started = time.monotonic()
     deadline = started + plan.timeout_seconds
     items = []
@@ -127,7 +127,8 @@ def run_suite(plan: SuitePlan):
                 config.setdefault('limits', {})
                 config['limits']['timeout_seconds'] = min(config['limits'].get('timeout_seconds', DEFAULT_LIMITS['timeout_seconds']), remaining)
                 try:
-                    report = run_experiment(config, base_dir=prepared['_path'].parent)
+                    report = run_experiment_hard(config, base_dir=prepared['_path'].parent,
+                                                 timeout_seconds=remaining)
                     if time.monotonic() >= deadline:
                         item.update(execution='timeout', error='Suite time budget exceeded during this case')
                     else:
@@ -142,6 +143,6 @@ def run_suite(plan: SuitePlan):
             'timeout_seconds': plan.timeout_seconds, 'elapsed_seconds': time.monotonic()-started, 'counts': counts, 'cases': items,
             'notes': ['Each case uses its own snapshot. The entire suite does not share one snapshot.',
                       'Any error, blocked case, timeout or unrun case makes the suite inconclusive; no cases are silently dropped.',
-                      'Suite execution has a cooperative deadline; native operations can overrun until control returns. Input preflight is byte-bounded separately.',
+                      'Each case runs in a spawned worker with a hard deadline covering startup observation, IPC and shutdown. Input preflight is separately byte-bounded and outside per-case execution.',
                       'Reports omit result values and bound parameters; SQL literals, identifiers and file basenames remain visible.',
                       'This is a regression ledger, not a performance score or production speedup benchmark.']}
