@@ -9,7 +9,7 @@ from . import __version__
 from .demo import create_demo
 from .engine_config import DEFAULT_LIMITS
 from .inputs import InputError, load_case
-from .outputs import check_outputs, write_outputs
+from .outputs import PublicationRollbackError, check_outputs, write_outputs
 from .report import render_html
 from .suite import database_paths, load_suite, run_suite
 from .suite_report import render_suite_html
@@ -84,6 +84,12 @@ def main(argv=None):
             return _compare(case, args.out / 'report.json', args.out / 'report.html')
         action = _suite if args.command == 'suite' else _compare
         return action(args.case, args.json, args.html, args.force)
+    except PublicationRollbackError as exc:
+        paths = ', '.join(str(path) for path in exc.recovery_backups)
+        detail = '; retained recovery backups: ' + paths if paths else ''
+        print('planbench-sqlite: report rollback failed; no equivalence established' + detail,
+              file=sys.stderr)
+        return 2
     except (OSError, ValueError, OverflowError, RecursionError, sqlite3.Error) as exc:
         message = str(exc) if isinstance(exc, InputError) else 'Input or output failed (' + type(exc).__name__ + '); check case schema, paths and permissions'
         print('planbench-sqlite: ' + message, file=sys.stderr)

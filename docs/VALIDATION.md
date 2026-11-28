@@ -16,11 +16,13 @@ The recorded local environment is Windows x64, Python 3.12.3, SQLite 3.49.1, bui
 
 The watchdog tests use a real recursive SQLite query with a 0.75-second outer deadline and a generous five-second elapsed assertion. They also cover deterministic early exit, startup failure, pre-spawn validation, live-worker rejection, bounded shutdown/kill escalation, a real timed-out worker with a non-null exit code before return, and successful equivalence. A deterministic-clock regression first failed with a zero-second post-kill join budget; the fix splits the reserved shutdown budget between terminate and kill and reserves a meaningful final reap wait. Publication tests inject failure only at the second destination for both forced replacement and exclusive creation, verify byte-for-byte restoration/removal and no leaked transaction files, and verify named recovery retention when rollback itself fails.
 
-The final local discovered suite ran 94 tests in 19.383 seconds with no failures or skips. A clean virtual environment then installed the final wheel and independently ran the same 94 tests under `python -I` in 17.820 seconds, also with no failures or skips. Imported package paths resolved only to that environment's `site-packages`. From outside the checkout, the installed demo reported an equivalent 20-row comparison, and the installed clean suite reported one equivalent case with both JSON and HTML outputs.
+The 0.2.1 source gate ran **123 tests in 26.634 seconds with no failures or skips** on Windows/Python 3.12.3. It adds strict schema/column consistency, delayed trailing-frame rejection, EOF discrimination, endpoint-close interruption cleanup, publication-bookkeeping interruption recovery, CLI recovery paths, real native-timeout CLI/suite integrations, cleanup-interrupt kill escalation, valid ordered schema-plus-row differences and exact schema/example completeness checks. A fresh external virtual environment installed the final wheel and independently ran **123 tests in 24.633 seconds with no failures or skips**. The older 0.2.0 counts below are historical.
+
+The 0.2.0 local discovered suite ran 94 tests in 19.383 seconds with no failures or skips. A clean virtual environment then installed that wheel and independently ran the same 94 tests under `python -I` in 17.820 seconds, also with no failures or skips. Imported package paths resolved only to that environment's `site-packages`. From outside the checkout, the installed demo reported an equivalent 20-row comparison, and the installed clean suite reported one equivalent case with both JSON and HTML outputs.
 
 The current source archive contained 51 files and 11 valid relative document links. All nine named mutations were caught, and the mutation tool confirmed the real source remained unchanged. Documentation validation passed for eight files and nine local links. Python compilation, workflow YAML parsing, immutable Action SHA checks and `git diff --check` passed.
 
-An older ignored `dist/planbench_sqlite-0.1.0.tar.gz` exists in the local checkout. It is not a current release artifact, so local archive verification explicitly selects the 0.2.0 archive; clean CI contains only the newly built current archive.
+Local archive verification explicitly selects the current 0.2.1 archive; older ignored files under `dist/` are not release evidence, and clean CI contains only the newly built current archive.
 
 ## Reproducible release gate
 
@@ -32,7 +34,7 @@ python scripts/check_docs.py
 python -m compileall -q src tests scripts
 python -m pip install build==1.5.0 setuptools==78.1.0 wheel==0.45.1
 python -m build
-python scripts/check_dist.py dist/planbench_sqlite-0.2.0.tar.gz
+python scripts/check_dist.py dist/planbench_sqlite-0.2.1.tar.gz
 python scripts/mutation_check.py
 git diff --check
 ```

@@ -138,7 +138,9 @@ The differentiation is the complete experiment workflow, not a new database algo
 
 ## Limits, privacy and maturity
 
-This is an early, narrowly scoped tool for **trusted local ordinary SQLite databases**. It is not a sandbox for malicious database files or SQL denial-of-service attacks. The hard watchdog terminates and reaps a worker at the outer deadline, but OS scheduling, kernel I/O and process startup are not real-time guarantees. Native SQLite allocations and Python container overhead are not a hard resident-memory cap. SQLite may manage WAL shared-memory sidecars while reading a source.
+This is an early, narrowly scoped tool for **trusted local ordinary SQLite databases**. It is not a sandbox for malicious database files or SQL denial-of-service attacks. The hard watchdog terminates and reaps a worker at the outer deadline, but OS scheduling, kernel I/O and process startup are not real-time guarantees. A pathological post-kill reap can block while failing closed rather than returning with a known live worker. Native SQLite allocations and Python container overhead are not a hard resident-memory cap. SQLite may manage WAL shared-memory sidecars while reading a source.
+
+Paired report publication uses fixed per-user OS-backed destination/pair guards. Cooperating writers cannot overlap a destination transaction; identity changes are detected before replacement and rollback, and rollback never removes or restores over a different inode. This does not protect against a hostile writer that bypasses the guard, and it is not crash atomicity across two filesystem names.
 
 Reports omit result rows and bound parameter values, but **SQL text, SQL literals, identifiers and the database basename remain visible**. Review them before sharing. No redaction engine can be inferred from the omission of rows. Virtual tables, loadable extensions, user-defined functions and nonfinite REAL results are unsupported.
 
@@ -149,18 +151,23 @@ No real-user adoption, production performance gain or cross-platform result is a
 ```python
 import json
 from pathlib import Path
-from planbench_sqlite.engine import run_experiment
 from planbench_sqlite.watchdog import run_experiment_hard
 from planbench_sqlite.report import render_html
 
-case_file = Path("case.json")
-case = json.loads(case_file.read_text(encoding="utf-8"))
-report = run_experiment_hard(case, base_dir=case_file.parent, timeout_seconds=5.0)
-print(report["status"])
-# render_html(report) returns escaped, standalone HTML; it does not write files.
+
+def main():
+    case_file = Path("case.json")
+    case = json.loads(case_file.read_text(encoding="utf-8"))
+    report = run_experiment_hard(case, base_dir=case_file.parent, timeout_seconds=5.0)
+    print(report["status"])
+    # render_html(report) returns escaped, standalone HTML; it does not write files.
+
+
+if __name__ == "__main__":
+    main()
 ```
 
-For strict duplicate-key/nonfinite JSON rejection and output protection, use the CLI. The Python API validates the parsed dict and returns a report; structurally invalid dicts raise `ValueError`. `run_experiment_hard` uses `spawn`, bounds report IPC at 4 MiB, and fails closed on timeout, early exit or startup failure. Deadlines below 0.1 seconds fail closed without spawning because synchronous process creation cannot be interrupted. `run_experiment` remains available for trusted in-process callers; its elapsed-time checks are cooperative and are not a hard bound or sandbox.
+The `__main__` guard and top-level `main()` are required for Windows and other spawn start methods. For strict duplicate-key/nonfinite JSON rejection and output protection, use the CLI. The Python API validates the parsed dict and returns a report; structurally invalid dicts raise `ValueError`. `run_experiment_hard` uses `spawn`, accepts only exact schema-1 worker evidence over a bounded 4 MiB frame, and fails closed on timeout, early exit, malformed IPC, startup failure or incomplete cleanup. Deadlines below 0.1 seconds fail closed without spawning because synchronous process creation cannot be interrupted. A pathological post-kill reap may block outside real-time guarantees rather than silently abandoning a live worker. `run_experiment` remains available for trusted in-process callers; its elapsed-time checks are cooperative and are not a hard bound or sandbox.
 
 ## Develop
 
@@ -200,7 +207,7 @@ Expected: The changed predicate produces different typed rows and exits 1.
 Evidence uses real SQLite databases, backup snapshots including committed WAL data, deny-by-default SQL authorization, strict typed row comparison, a spawned hard-deadline worker, subprocess exit-code tests, transactional output rollback, output protection, and mutation checks. Results are one-snapshot evidence, not a proof that arbitrary SQL queries are equivalent.
 
 ### Support status
-Version 0.2.0 supports Python 3.11+ with SQLite. It is an early, narrowly scoped tool for trusted local ordinary SQLite databases. Maintenance is best-effort with no SLA or production certification.
+Version 0.2.1 supports Python 3.11+ with SQLite. It is an early, narrowly scoped tool for trusted local ordinary SQLite databases. Maintenance is best-effort with no SLA or production certification.
 
 ### Limitations
 It is not a sandbox for malicious databases or SQL denial of service. The CLI hard watchdog is not a hard RSS cap or real-time OS guarantee; the in-process Python API remains cooperative. Reports omit rows and bound values but retain SQL text, literals, identifiers, and the database basename.

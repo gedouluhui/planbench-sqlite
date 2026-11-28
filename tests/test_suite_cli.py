@@ -6,6 +6,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 
@@ -59,6 +60,34 @@ class SuiteCliTests(unittest.TestCase):
         self.assertEqual(r.returncode,2)
         self.assertTrue(out.is_file(),'An invalid item must not discard the whole suite report')
         self.assertEqual(json.loads(out.read_text())['cases'][1]['execution'],'error')
+
+    def test_suite_native_sqlite_timeout_preserves_limit_evidence(self):
+        sql = ('WITH RECURSIVE cnt(x) AS (VALUES(1) UNION ALL '
+               'SELECT x+1 FROM cnt WHERE x < 1000000000000) SELECT sum(x) FROM cnt')
+        self.case['baseline'] = {'sql': sql}
+        self.case['candidate'] = {'sql': sql}
+        self.case['limits'] = {'timeout_seconds': 0.75, 'max_progress_calls': 50_000_000}
+        (self.root/'a.json').write_text(json.dumps(self.case),encoding='utf-8')
+        self.definition['timeout_seconds'] = 2.0
+        self.save()
+        out=self.root/'timeout-report.json'
+        started=time.monotonic()
+        r=self.run_cli('suite',self.manifest,'--json',out)
+        self.assertLess(time.monotonic()-started,5.0)
+        self.assertEqual(r.returncode,2,r.stderr)
+        data=json.loads(out.read_text(encoding='utf-8'))
+        self.assertEqual(data['status'],'inconclusive')
+        item=data['cases'][0]
+        self.assertEqual(item['execution'],'complete')
+        self.assertEqual(item['status'],'inconclusive')
+        report=item['report']
+        self.assertEqual(report['baseline']['status'],'limit')
+        self.assertEqual(report['candidate']['status'],'limit')
+        self.assertIsNone(report['baseline']['result_sha256'])
+        self.assertIsNone(report['candidate']['result_sha256'])
+        self.assertIsNone(report['difference'])
+        self.assertIn('budget',report['baseline']['error'].lower())
+        self.assertIn('budget',report['candidate']['error'].lower())
 
     def test_demo_generates_three_suite_outcomes(self):
         target=self.root/'demo'

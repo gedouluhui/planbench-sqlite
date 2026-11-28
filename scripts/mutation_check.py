@@ -19,7 +19,7 @@ CASES = [
     ('green_incomplete_suite', 'suite.py', "        return 'inconclusive'\n    if any(item['status'] == 'different'", "        return 'equivalent'\n    if any(item['status'] == 'different'", 'test_suite.py', 'test_aggregate_priorities_invariant_under_permutation'),
     ('omit_manifest_bytes', 'suite.py', 'value = read_json(path, account_bytes=account_bytes)', 'value = read_json(path)', 'test_suite.py', 'test_cumulative_budget_includes_manifest_exact_boundary'),
     ('fail_open_watchdog', 'watchdog.py', 'report = new_report(config, path)', "report = new_report(config, path)\n    report['status'] = 'equivalent'", 'test_hard_watchdog.py', 'test_early_worker_exit_is_fail_closed'),
-    ('skip_publication_rollback', 'outputs.py', 'for record in reversed(records):', 'for record in []:', 'test_publication_failure.py', 'test_force_replacement_restores_both_originals_after_second_failure'),
+    ('skip_publication_rollback', 'outputs.py', "for record in reversed(records):\n            if not record['published']:", "for record in []:\n            if not record['published']:", 'test_publication_failure.py', 'test_force_replacement_restores_both_originals_after_second_failure'),
 ]
 
 

@@ -5,8 +5,21 @@
 
 - Align public governance, bilingual quickstarts, issue templates, and documentation validation.
 - Run CLI and suite experiments in spawned workers with hard outer deadlines, bounded IPC, fail-closed schema-1 evidence, and termination/reaping; retain the cooperative in-process API for trusted callers.
+- Enforce exact schema-1 IPC structure and cross-field evidence consistency, explicit bounded framing, managed construction cleanup, kill escalation and fail-closed pathological reaping.
 - Publish paired JSON/HTML reports with staged backups and reverse-order rollback, retaining named recovery backups if restoration fails.
+- Guard canonical destinations/inodes and output pairs with fixed per-user OS locks, revalidate identities before replace/rollback, mark hard-link publication immediately, and make post-commit cleanup best-effort.
+- Add real CLI/suite native-timeout integrations and spawn-safe public Python examples.
 - Pin external Actions to resolved commit SHAs and build tooling to tested exact versions; record reproducible validation evidence.
+
+## 0.2.1 — 2026-11-29
+
+- Reject contradictory schema/equality evidence, delayed trailing IPC bytes and malformed framed reports without establishing equivalence.
+- Keep worker termination/reaping on endpoint-close interrupts, distinguish pipe EOF from queued trailing bytes, and preserve recovery backups across publication/rollback interrupt boundaries.
+- Expose retained rollback backup paths in CLI errors; add real native-timeout CLI/suite integrations and spawn-safe examples.
+- Escalate cleanup interrupts to kill/reap, accept valid ordered schema-plus-row differences, and reject fabricated schema/example totals.
+- Treat post-commit cleanup interrupts as best-effort cleanup rather than cancellation of already published reports.
+- Verify 123 source tests on Windows/Python 3.12.3; external installed-artifact and hosted CI results are recorded separately.
+
 ## 0.2.0 — Difference evidence and regression suites
 
 - Explain complete mismatches with exact row-occurrence counts, zero-based source positions, schema changes and bounded type evidence without exporting raw rows.
