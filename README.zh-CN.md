@@ -30,7 +30,7 @@ planbench-sqlite compare demo-output/limited.json
 planbench-sqlite compare case.json --json report.json --html report.html
 ```
 
-数据库路径相对于配置文件，不是命令所在目录。已有报告默认拒绝覆盖；`--force` 也不能覆盖输入数据库、配置文件及 SQLite 侧文件。
+数据库路径相对于配置文件，不是命令所在目录。已有报告默认拒绝覆盖；`--force` 也不能覆盖输入数据库、配置文件及 SQLite 侧文件。JSON 与 HTML 会先全部暂存并预留备份，发布前按规范路径、inode 与输出组合获取固定数量的每用户操作系统锁；协作写入者不能重叠发布。每次替换和回滚前都会重新核对目标身份，回滚不会删除或覆盖另一个 inode。普通发布失败时两者都回滚；若回滚本身也失败，则保留名称清晰的 `*.planbench-recovery-*.bak` 恢复备份并以退出码2报错。提交后的清理失败不会把已提交报告改成失败运行。这不承诺崩溃场景下的双文件原子性，也不防御绕过锁的恶意写入者。不支持硬链接的文件系统会明确拒绝独占发布，不会静默覆盖。
 
 | 状态 | 退出码 | 含义 |
 |---|---:|---|
@@ -54,7 +54,7 @@ planbench-sqlite suite demo-output/suite-inconclusive.json
 
 三条分别应退出0、1、2。套件保留每个案例，任何非法、受阻、超时或未运行项都会让整套为inconclusive；否则只要有不同就different；必须全相同才equivalent。不能平均掉失败，也不能让空套件过关。
 
-自定义清单使用`suite_version:1`、`title`、`timeout_seconds`及`cases:[{"id":"lookup","case":"case.json"}]`。支持1–50个唯一案例；文件路径相对清单，禁止重复ID或同文件别名。每个案例独立取快照，不宣称整套共用一个快照。输入预检按字节预算限制，执行总时限仍是协作式，不是强制杀进程的硬上限。更多格式见英文说明。
+自定义清单使用`suite_version:1`、`title`、`timeout_seconds`及`cases:[{"id":"lookup","case":"case.json"}]`。支持1–50个唯一案例；文件路径相对清单，禁止重复ID或同文件别名。每个案例独立取快照，不宣称整套共用一个快照。输入预检按字节预算限制，且不属于单案例执行时限。每个案例在新的 spawn 工作进程中运行，硬外层时限覆盖启动观测、IPC 与关闭；操作系统调度和内核 I/O 不构成实时保证。更多格式见英文说明。
 
 ## 为什么不直接看一次耗时
 
@@ -64,7 +64,7 @@ planbench-sqlite suite demo-output/suite-inconclusive.json
 
 ## 必须知道的边界
 
-- 只针对可信本地普通 SQLite 数据库，不是恶意数据库／SQL 的进程沙箱。资源限制是协作式的，不承诺硬墙钟或进程峰值内存上限。
+- 只针对可信本地普通 SQLite 数据库，不是恶意数据库／SQL 的进程沙箱。CLI 硬 watchdog 不是硬 RSS 上限，也不是操作系统实时保证；极端情况下 kill 后的最终回收可能阻塞并以清理失败关闭，不会静默返回已知仍存活的进程。进程内 Python API 仍使用协作式检查。
 - 源库以只读方式打开，候选索引只建在临时副本上；SQLite 在读取 WAL 时仍可能管理共享内存侧文件。
 - 相同结果只证明这一快照、这一组参数下相同，不证明所有数据上 SQL 等价。无序 LIMIT、相同排序键和顺序敏感聚合可能因索引改变结果。
 - 不支持虚表、扩展、用户自定义函数、非有限 REAL 或任意 DDL。未知函数默认拒绝。
@@ -72,3 +72,34 @@ planbench-sqlite suite demo-output/suite-inconclusive.json
 - 当前是早期开发者工具；没有把本机测试包装成生产性能、真实用户或星数保证。
 
 开发测试：`python -m unittest discover -s tests -v`。详见 [精确契约](docs/CONTRACT.md)。代码与自制演示数据采用 MIT；开发由 AI 辅助，正确性以可复跑证据为准。
+
+## 快速开始与支持状态
+
+### 问题
+针对同一 SQLite 快照比较两个查询/索引变体，避免把更快但错误的结果误当作安全优化。
+
+### 安装
+```sh
+python -m pip install .
+```
+
+### 成功命令
+```sh
+planbench-sqlite demo --out demo-output
+```
+预期：确定性演示写出等价、不同和预算耗尽证据；退出码 0。
+
+### 故意失败命令
+```sh
+planbench-sqlite compare demo-output/different.json
+```
+预期：变更后的谓词产生不同的类型化行；退出码 1。
+
+### 证据与覆盖边界
+证据使用真实 SQLite 数据库、包含已提交 WAL 数据的备份快照、默认拒绝的 SQL 授权、严格类型行比较、spawn 硬时限工作进程、子进程退出码测试、事务化输出回滚、输出保护和变异检查。结果是单快照证据，不是任意 SQL 等价的证明。
+
+### 支持状态
+版本 0.2.1 支持 Python 3.11+ 和 SQLite。它是面向受信任本地普通 SQLite 数据库的早期窄范围工具。维护为尽力而为，不提供 SLA 或生产认证。
+
+### 限制
+它不是恶意数据库或 SQL 拒绝服务攻击的沙箱。CLI 硬 watchdog 不是硬 RSS 上限或实时保证；进程内 API 仍为协作式。报告省略行和绑定值，但保留 SQL 文本、字面量、标识符和数据库文件名。

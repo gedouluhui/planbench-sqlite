@@ -1,10 +1,10 @@
 [build-system]
-requires = ["setuptools>=77", "wheel"]
+requires = ["setuptools==78.1.0", "wheel==0.45.1"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "planbench-sqlite"
-version = "0.2.0"
+version = "0.2.1"
 description = "Same SQLite snapshot, two query plans, exact bounded result comparison, one offline report."
 readme = "README.md"
 requires-python = ">=3.11"

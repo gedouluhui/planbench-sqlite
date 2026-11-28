@@ -1,4 +1,5 @@
-from contextlib import closing
+from contextlib import closing, redirect_stderr, redirect_stdout
+from io import StringIO
 import hashlib
 import json
 import os
@@ -7,12 +8,15 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
+from unittest.mock import patch
 
 try:
-    from planbench_sqlite.cli import main
+    from planbench_sqlite import cli, watchdog
 except ImportError:
-    main = None
+    cli = watchdog = None
+main = cli.main if cli else None
 
 
 class CliTests(unittest.TestCase):
@@ -98,6 +102,51 @@ class CliTests(unittest.TestCase):
         self.assertEqual(self.invoke('compare', out / 'different.json').returncode, 1)
         self.assertEqual(self.invoke('compare', out / 'limited.json').returncode, 2)
         self.assertEqual(self.invoke('demo', '--out', out).returncode, 2)
+
+    def test_compare_uses_hard_watchdog_with_case_timeout(self):
+        self.assertIsNotNone(cli)
+        self.assertIsNotNone(watchdog)
+        with patch.object(cli, 'run_experiment_hard', wraps=watchdog.run_experiment_hard) as hard_run:
+            with redirect_stdout(StringIO()):
+                result = cli.main(['compare', str(self.case)])
+        self.assertEqual(result, 0)
+        self.assertEqual(hard_run.call_args.kwargs['timeout_seconds'], 5.0)
+
+    def test_real_cli_native_sqlite_timeout_returns_limit_evidence(self):
+        self.config['baseline'] = {
+            'sql': ('WITH RECURSIVE cnt(x) AS (VALUES(1) UNION ALL '
+                    'SELECT x+1 FROM cnt WHERE x < 1000000000000) SELECT sum(x) FROM cnt')
+        }
+        self.config['candidate'] = {'sql': self.config['baseline']['sql']}
+        self.config['limits'] = {'timeout_seconds': 0.75, 'max_progress_calls': 50_000_000}
+        self.save_case()
+        output = self.root / 'timeout.json'
+        started = time.monotonic()
+        result = self.invoke('compare', self.case, '--json', output)
+        self.assertLess(time.monotonic() - started, 5.0)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        report = json.loads(output.read_text(encoding='utf-8'))
+        self.assertEqual(report['status'], 'inconclusive')
+        self.assertEqual(report['baseline']['status'], 'limit')
+        self.assertEqual(report['candidate']['status'], 'limit')
+        self.assertIsNone(report['baseline']['result_sha256'])
+        self.assertIsNone(report['candidate']['result_sha256'])
+        self.assertIsNone(report['difference'])
+        self.assertFalse(report['equality']['comparable'])
+        self.assertIn('Hard worker deadline exceeded', report['equality']['reason'])
+
+    def test_rollback_error_reports_retained_recovery_paths(self):
+        from planbench_sqlite.outputs import PublicationRollbackError
+
+        backup = self.root / 'report.planbench-recovery-test.bak'
+        error = PublicationRollbackError([backup])
+        stdout, stderr = StringIO(), StringIO()
+        with patch.object(cli, 'write_outputs', side_effect=error), \
+                redirect_stdout(stdout), redirect_stderr(stderr):
+            result = cli.main(['compare', str(self.case), '--json', str(self.root / 'report.json')])
+        self.assertEqual(result, 2)
+        self.assertIn('rollback', stderr.getvalue().lower())
+        self.assertIn(str(backup), stderr.getvalue())
 
     def test_version_and_missing_command(self):
         self.assertEqual(self.invoke('--version').returncode, 0)

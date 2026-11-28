@@ -239,6 +239,28 @@ def _execute(con, arm, limits, mode):
     return result, encoded
 
 
+def new_report(config, path):
+    """Build the shared schema-1 report before any snapshot work starts."""
+    return {'schema_version': 1, 'title': config['title'], 'status': 'inconclusive',
+            'comparison': config['comparison'],
+            'environment': {'python': platform.python_version(), 'sqlite': sqlite3.sqlite_version,
+                            'tool_version': __version__, 'comparison_contract': 'typed-rows/v1'},
+            'difference': None,
+            'source': {'database': path.name, 'snapshot_bytes': None}, 'limits': config['limits'],
+            'baseline': _empty_arm(config['baseline']), 'candidate': _empty_arm(config['candidate']),
+            'equality': {'comparable': False, 'equivalent': None, 'schema_equal': None,
+                         'reason': 'Both arms must complete before comparison', 'progress_ratio': None},
+            'notes': [
+                'Equality covers only this snapshot and the supplied parameters, not all possible databases.',
+                'Progress callbacks (interval 1) are not exact VM instruction counts. Preparation may contribute.',
+                'Wall time includes instrumentation and result encoding; it is not a production benchmark.',
+                'SQL and identifiers are included. Review literals before sharing; row and parameter values are omitted.',
+                'No ANALYZE is run. Existing statistics are cloned; only candidate indexes are added. No cache flush is attempted.',
+                'SQLite EQP text is diagnostic and version-dependent. Internal SQLite time limits are cooperative.',
+                'Unordered LIMIT, tied ordering and order-sensitive aggregates can change results after indexing.',
+            ]}
+
+
 def run_experiment(config: dict, *, base_dir: str | Path = '.') -> dict:
     """Compare two arms on one snapshot. Invalid input raises ValueError.
 
@@ -246,26 +268,14 @@ def run_experiment(config: dict, *, base_dir: str | Path = '.') -> dict:
     Limits are cooperative, not a sandbox or a guaranteed hard time bound.
     """
     config = validate_config(config)
+    return _run_validated(config, base_dir)
+
+
+def _run_validated(config, base_dir):
+    """Execute an already normalized configuration without validating twice."""
     limits = config['limits']
     path = (Path(base_dir) / config['database']).resolve()
-    report = {'schema_version': 1, 'title': config['title'], 'status': 'inconclusive',
-              'comparison': config['comparison'],
-              'environment': {'python': platform.python_version(), 'sqlite': sqlite3.sqlite_version,
-                              'tool_version': __version__, 'comparison_contract': 'typed-rows/v1'},
-              'difference': None,
-              'source': {'database': path.name, 'snapshot_bytes': None}, 'limits': limits,
-              'baseline': _empty_arm(config['baseline']), 'candidate': _empty_arm(config['candidate']),
-              'equality': {'comparable': False, 'equivalent': None, 'schema_equal': None,
-                           'reason': 'Both arms must complete before comparison', 'progress_ratio': None},
-              'notes': [
-                  'Equality covers only this snapshot and the supplied parameters, not all possible databases.',
-                  'Progress callbacks (interval 1) are not exact VM instruction counts. Preparation may contribute.',
-                  'Wall time includes instrumentation and result encoding; it is not a production benchmark.',
-                  'SQL and identifiers are included. Review literals before sharing; row and parameter values are omitted.',
-                  'No ANALYZE is run. Existing statistics are cloned; only candidate indexes are added. No cache flush is attempted.',
-                  'SQLite EQP text is diagnostic and version-dependent. Time limits are cooperative.',
-                  'Unordered LIMIT, tied ordering and order-sensitive aggregates can change results after indexing.',
-              ]}
+    report = new_report(config, path)
     try:
         if not path.is_file():
             raise Unsupported('Source database does not exist as a regular file')
