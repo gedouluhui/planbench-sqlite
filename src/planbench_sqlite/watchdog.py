@@ -360,6 +360,10 @@ def _windows_pipe_descriptor(connection):
     from multiprocessing.connection import PipeConnection
 
     if not isinstance(connection, PipeConnection):
+        if os.name == 'nt':
+            import msvcrt
+
+            return None, False, msvcrt.get_osfhandle(connection.fileno())
         return connection.fileno(), False, None
     # PipeConnection owns an overlapped HANDLE, not a CRT descriptor. Windows
     # os.read/os.set_blocking cannot safely drive this handle; use the matching
@@ -429,7 +433,8 @@ def _recv_bytes(connection, deadline):
                 request = max(128, request)
                 request = min(request, _windows_available(windows_handle))
                 if request == 0:
-                    raise ValueError('truncated worker frame')
+                    time.sleep(min(0.005, budget))
+                    return True
             try:
                 chunk = (_windows_read(windows_handle, request, budget) if windows_handle is not None
                          else os.read(descriptor, request))
