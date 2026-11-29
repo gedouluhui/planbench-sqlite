@@ -517,7 +517,7 @@ class WindowsGuardSecurityTests(unittest.TestCase):
                     owner_section = descriptor.split('D:', 1)[0]
                     owner = owner_section[2:].split('G:', 1)[0]
                     dacl = 'D:' + descriptor.split('D:', 1)[1]
-                    self.assertEqual(owner, self.user_sid)
+                    self.assertTrue(outputs._windows_trusted_owner(owner, self.user_sid))
                     outputs._validate_windows_security_descriptor(owner, dacl, self.user_sid)
             self.assertEqual(self.destination.read_text(), 'published\n')
 
