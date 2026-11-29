@@ -3,6 +3,8 @@
 
 ## Unreleased
 
+- Validate Windows guard ownership and protected DACLs, retain directory handles against renames, bind locks to opened file identities, and version the secure cache namespace.
+
 - Align public governance, bilingual quickstarts, issue templates, and documentation validation.
 - Run CLI and suite experiments in spawned workers with hard outer deadlines, bounded IPC, fail-closed schema-1 evidence, and termination/reaping; retain the cooperative in-process API for trusted callers.
 - Enforce exact schema-1 IPC structure and cross-field evidence consistency, explicit bounded framing, managed construction cleanup, kill escalation and fail-closed pathological reaping.
