@@ -58,6 +58,16 @@ def _canonical_identity(path):
     return os.path.normcase(str(Path(path).resolve()))
 
 
+def _validate_guard_metadata(info, *, directory):
+    expected_type = stat.S_ISDIR if directory else stat.S_ISREG
+    if not expected_type(info.st_mode):
+        raise OSError('Report publication guard cache is unavailable')
+    if os.name != 'nt' and stat.S_IMODE(info.st_mode) & 0o022:
+        raise OSError('Report publication guard cache is unavailable')
+    if hasattr(os, 'getuid') and hasattr(info, 'st_uid') and info.st_uid != os.getuid():
+        raise OSError('Report publication guard cache is unavailable')
+
+
 def _guard_cache():
     user = getpass.getuser()
     try:
@@ -65,10 +75,12 @@ def _guard_cache():
     except AttributeError:
         uid = 'windows'
     token = hashlib.sha256((uid + '\0' + user).encode('utf-8')).hexdigest()[:16]
-    root = Path(tempfile.gettempdir()) / ('planbench-sqlite-' + token) / 'guards'
-    root.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if root.is_symlink() or not root.is_dir():
-        raise OSError('Report publication guard cache is unavailable')
+    user_root = Path(tempfile.gettempdir()) / ('planbench-sqlite-' + token)
+    root = user_root / 'guards'
+    user_root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    _validate_guard_metadata(user_root.lstat(), directory=True)
+    root.mkdir(mode=0o700, exist_ok=True)
+    _validate_guard_metadata(root.lstat(), directory=True)
     return root
 
 
@@ -120,15 +132,32 @@ def _destination_guard(destinations):
     try:
         for slot in slots:
             path = cache / f'{slot:02x}.lock'
-            descriptor = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+            flags = os.O_RDWR | os.O_CREAT | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_CLOEXEC', 0)
+            descriptor = os.open(path, flags, 0o600)
             try:
-                if os.fstat(descriptor).st_size == 0:
+                opened = os.fstat(descriptor)
+                _validate_guard_metadata(opened, directory=False)
+                try:
+                    current = path.lstat()
+                except OSError:
+                    raise OSError('Report publication guard cache is unavailable') from None
+                if ((opened.st_dev, opened.st_ino) != (current.st_dev, current.st_ino)
+                        or not stat.S_ISREG(current.st_mode)):
+                    raise OSError('Report publication guard cache is unavailable')
+                if opened.st_size == 0:
                     os.write(descriptor, b'\0')
-                _lock_guard(descriptor)
-            except OSError as exc:
-                os.close(descriptor)
-                if exc.errno in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
-                    raise PublicationBusyError('Report destinations are being published by another writer') from None
+                try:
+                    _lock_guard(descriptor)
+                except OSError as exc:
+                    if exc.errno in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
+                        raise PublicationBusyError(
+                            'Report destinations are being published by another writer') from None
+                    raise
+            except BaseException:
+                try:
+                    os.close(descriptor)
+                except OSError:
+                    pass
                 raise
             acquired.append(descriptor)
         yield

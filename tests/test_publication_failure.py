@@ -1,3 +1,6 @@
+from contextlib import contextmanager
+import hashlib
+import multiprocessing
 import os
 from pathlib import Path
 import tempfile
@@ -5,6 +8,27 @@ import unittest
 from unittest.mock import patch
 
 from planbench_sqlite import outputs
+
+
+_GUARD_TEST_USER = 'guard-security-test-user'
+
+
+def _publish_with_isolated_cache(temp_root, destination, text):
+    with patch.object(outputs.tempfile, 'gettempdir', return_value=temp_root), \
+            patch.object(outputs.getpass, 'getuser', return_value=_GUARD_TEST_USER):
+        outputs.write_outputs([(destination, text)], force=False)
+
+
+def _stat_with_uid(info, uid):
+    fields = list(info)
+    fields[4] = uid
+    return os.stat_result(fields)
+
+
+def _stat_with_inode(info, inode):
+    fields = list(info)
+    fields[1] = inode
+    return os.stat_result(fields)
 
 
 class PublicationFailureTests(unittest.TestCase):
@@ -333,6 +357,188 @@ class PublicationFailureTests(unittest.TestCase):
         self.assertEqual(len(backups), 1)
         self.assertEqual(backups[0].read_bytes(), original)
         self.assertFalse(self.html_path.exists())
+
+
+class PublicationGuardSecurityTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.destination = self.root / 'report.json'
+
+    def cache_paths(self, base=None, uid=None):
+        base = self.root if base is None else Path(base)
+        if uid is None:
+            try:
+                uid = os.getuid()
+            except AttributeError:
+                uid = 'windows'
+        token = hashlib.sha256((str(uid) + '\0' + _GUARD_TEST_USER).encode('utf-8')).hexdigest()[:16]
+        user_root = base / ('planbench-sqlite-' + token)
+        return user_root, user_root / 'guards'
+
+    @contextmanager
+    def isolated_cache(self, base=None):
+        base = self.root if base is None else Path(base)
+        with patch.object(outputs.tempfile, 'gettempdir', return_value=str(base)), \
+                patch.object(outputs.getpass, 'getuser', return_value=_GUARD_TEST_USER):
+            yield
+
+    def make_private_cache(self, base=None, uid=None):
+        user_root, cache = self.cache_paths(base, uid)
+        user_root.mkdir(mode=0o700)
+        cache.mkdir(mode=0o700)
+        return user_root, cache
+
+    @unittest.skipUnless(os.name != 'nt', 'POSIX directory permission bits')
+    def test_world_writable_precreated_guard_ancestor_is_rejected(self):
+        for component in ('user_root', 'guards'):
+            with self.subTest(component=component):
+                base = self.root / component
+                base.mkdir()
+                user_root, cache = self.cache_paths(base)
+                user_root.mkdir(mode=0o700)
+                cache.mkdir(mode=0o700)
+                (user_root if component == 'user_root' else cache).chmod(0o777)
+                with self.isolated_cache(base), self.assertRaises(OSError):
+                    outputs.write_outputs([(base / 'report.json', 'must not publish\n')], force=False)
+                self.assertFalse((base / 'report.json').exists())
+
+    def test_symlinked_guard_ancestor_is_rejected(self):
+        base = self.root / 'base'
+        base.mkdir()
+        external = self.root / 'external'
+        external.mkdir()
+        user_root, cache = self.cache_paths(base)
+        try:
+            user_root.symlink_to(external, target_is_directory=True)
+        except (NotImplementedError, OSError) as exc:
+            self.skipTest('directory symlinks unavailable: ' + type(exc).__name__)
+        with self.isolated_cache(base), self.assertRaises(OSError):
+            outputs.write_outputs([(self.destination, 'must not publish\n')], force=False)
+        self.assertFalse(self.destination.exists())
+        self.assertFalse(cache.exists())
+
+    def test_foreign_owned_guard_root_is_rejected_with_simulated_owner(self):
+        current_uid = os.getuid() if hasattr(os, 'getuid') else 0
+        user_root, cache = self.make_private_cache(uid=current_uid)
+        real_lstat = Path.lstat
+
+        def foreign_owned_root(path, *args, **kwargs):
+            info = real_lstat(path, *args, **kwargs)
+            if path == cache:
+                return _stat_with_uid(info, current_uid + 1)
+            return info
+
+        with self.isolated_cache(), \
+                patch.object(outputs.os, 'getuid', return_value=current_uid, create=True), \
+                patch.object(Path, 'lstat', foreign_owned_root), self.assertRaises(OSError):
+            outputs.write_outputs([(self.destination, 'must not publish\n')], force=False)
+        self.assertFalse(self.destination.exists())
+
+    def test_symlinked_lock_file_is_rejected_without_touching_target(self):
+        with self.isolated_cache():
+            user_root, cache = self.make_private_cache()
+            target = self.root / 'lock-target'
+            target.write_bytes(b'untouched lock target\n')
+            lock = cache / '00.lock'
+            try:
+                lock.symlink_to(target)
+            except (NotImplementedError, OSError) as exc:
+                self.skipTest('file symlinks unavailable: ' + type(exc).__name__)
+            with patch.object(outputs, '_GUARD_SLOTS', 1), self.assertRaises(OSError):
+                outputs.write_outputs([(self.destination, 'must not publish\n')], force=False)
+        self.assertEqual(target.read_bytes(), b'untouched lock target\n')
+        self.assertFalse(self.destination.exists())
+
+    @unittest.skipUnless(os.name != 'nt', 'POSIX file permission bits')
+    def test_world_writable_precreated_lock_file_is_rejected(self):
+        with self.isolated_cache():
+            user_root, cache = self.make_private_cache()
+            lock = cache / '00.lock'
+            lock.write_bytes(b'\0')
+            lock.chmod(0o666)
+            with patch.object(outputs, '_GUARD_SLOTS', 1), self.assertRaises(OSError):
+                outputs.write_outputs([(self.destination, 'must not publish\n')], force=False)
+        self.assertFalse(self.destination.exists())
+
+    def test_foreign_owned_opened_lock_is_rejected_with_simulated_owner(self):
+        current_uid = os.getuid() if hasattr(os, 'getuid') else 0
+        with self.isolated_cache():
+            self.make_private_cache(uid=current_uid)
+            real_fstat = os.fstat
+
+            def foreign_owned_lock(descriptor):
+                info = real_fstat(descriptor)
+                return _stat_with_uid(info, current_uid + 1)
+
+            with patch.object(outputs, '_GUARD_SLOTS', 1), \
+                    patch.object(outputs.os, 'getuid', return_value=current_uid, create=True), \
+                    patch.object(outputs.os, 'fstat', side_effect=foreign_owned_lock), \
+                    self.assertRaises(OSError):
+                with outputs._destination_guard([self.destination]):
+                    pass
+        self.assertFalse(self.destination.exists())
+
+    def test_opened_lock_identity_must_match_its_directory_entry(self):
+        with self.isolated_cache():
+            self.make_private_cache()
+            real_fstat = os.fstat
+
+            def replaced_lock_identity(descriptor):
+                info = real_fstat(descriptor)
+                return _stat_with_inode(info, info.st_ino + 1)
+
+            with patch.object(outputs, '_GUARD_SLOTS', 1), \
+                    patch.object(outputs.os, 'fstat', side_effect=replaced_lock_identity), \
+                    self.assertRaises(OSError):
+                with outputs._destination_guard([self.destination]):
+                    pass
+        self.assertFalse(self.destination.exists())
+
+    @unittest.skipUnless(hasattr(os, 'mkfifo'), 'POSIX named pipes')
+    def test_precreated_named_pipe_lock_is_rejected(self):
+        with self.isolated_cache():
+            user_root, cache = self.make_private_cache()
+            os.mkfifo(cache / '00.lock', 0o600)
+            with patch.object(outputs, '_GUARD_SLOTS', 1), self.assertRaises(OSError):
+                outputs.write_outputs([(self.destination, 'must not publish\n')], force=False)
+        self.assertFalse(self.destination.exists())
+
+    def test_concurrent_processes_publish_independent_reports(self):
+        destinations = []
+        slots = set()
+        for index in range(outputs._GUARD_SLOTS):
+            destination = self.root / f'concurrent-{index}.json'
+            identity = os.path.normcase(str(destination.resolve()))
+            key = 'destination\0' + identity
+            slot = int.from_bytes(hashlib.sha256(key.encode('utf-8')).digest()[:8], 'big') % outputs._GUARD_SLOTS
+            if slot not in slots:
+                destinations.append(destination)
+                slots.add(slot)
+                if len(destinations) == 2:
+                    break
+        self.assertEqual(len(destinations), 2)
+        context = multiprocessing.get_context('spawn')
+        processes = [context.Process(target=_publish_with_isolated_cache,
+                                     args=(str(self.root), str(path), f'writer {index}\n'))
+                     for index, path in enumerate(destinations)]
+        try:
+            for process in processes:
+                process.start()
+            for process in processes:
+                process.join(15)
+                self.assertFalse(process.is_alive(), 'concurrent publisher did not finish')
+                self.assertEqual(process.exitcode, 0, 'concurrent publisher failed')
+        finally:
+            for process in processes:
+                if process.is_alive():
+                    process.terminate()
+            for process in processes:
+                process.join(5)
+                process.close()
+        for index, destination in enumerate(destinations):
+            self.assertEqual(destination.read_text(), f'writer {index}\n')
 
 
 if __name__ == '__main__':
