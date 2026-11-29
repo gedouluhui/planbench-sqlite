@@ -184,7 +184,7 @@ def _validate_windows_security_descriptor(owner, dacl, user_sid):
         # A user-owned cache must remain writable by the process user. An
         # empty/read-only DACL otherwise fails at the actual open, but reject it
         # here as an unsafe lock namespace rather than relying on that detail.
-        if not any(item[1:-1].split(';')[-1] == user_sid and
+        if not any(item[1:-1].split(';')[-1] in {user_sid, 'LA'} and
                    any(_windows_ace_mask(item[1:-1].split(';')[2]) & _WINDOWS_RIGHT_BITS[right]
                        for right in _WINDOWS_WRITE_RIGHTS)
                    for item in aces):

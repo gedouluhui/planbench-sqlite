@@ -477,6 +477,8 @@ class WindowsGuardDescriptorParserTests(unittest.TestCase):
                 outputs._validate_windows_security_descriptor(owner, dacl, user)
         # Read/execute access does not let another local user control lock names.
         outputs._validate_windows_security_descriptor(
+            user, 'D:P(A;OICI;FA;;;LA)', user)
+        outputs._validate_windows_security_descriptor(
             user, f'D:P(A;OICI;FA;;;{user})(A;OICI;GR;;;WD)(A;OICI;FA;;;SY)', user)
 
 
