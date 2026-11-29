@@ -89,7 +89,7 @@ _WINDOWS_FILE_FLAG_BACKUP_SEMANTICS = 0x02000000
 _WINDOWS_FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000
 _WINDOWS_ERROR_ALREADY_EXISTS = 183
 _WINDOWS_SDDL_REVISION_1 = 1
-_WINDOWS_TRUSTED_SIDS = frozenset({'S-1-5-18', 'S-1-5-32-544', 'SY', 'BA'})
+_WINDOWS_TRUSTED_SIDS = frozenset({'S-1-5-18', 'S-1-5-32-544', 'SY', 'BA', 'LA'})
 # Any untrusted principal able to alter data, names, attributes or ownership
 # can redirect the lock namespace. Read/execute access is not sufficient.
 _WINDOWS_WRITE_RIGHTS = frozenset({
@@ -415,6 +415,14 @@ def _open_windows_lock(path):
         kernel.LocalFree(security_descriptor)
 
 
+def _guard_base():
+    if os.name == 'nt':
+        local = os.environ.get('LOCALAPPDATA')
+        base = Path(local) if local else Path.home() / 'AppData' / 'Local'
+        return base / 'PlanBenchSQLite'
+    return Path(tempfile.gettempdir())
+
+
 @contextmanager
 def _guard_cache():
     user = getpass.getuser()
@@ -423,11 +431,14 @@ def _guard_cache():
     except AttributeError:
         uid = 'windows'
     token = hashlib.sha256((uid + '\0' + user + '\0guard-v2').encode('utf-8')).hexdigest()[:16]
-    user_root = Path(tempfile.gettempdir()) / ('planbench-sqlite-' + token)
+    base = _guard_base()
+    user_root = base / ('planbench-sqlite-' + token)
     root = user_root / 'guards'
     if os.name == 'nt':
         import ctypes
 
+        if not base.exists():
+            _windows_create_private_directory(base)
         kernel = ctypes.WinDLL('kernel32', use_last_error=True)
         kernel.CloseHandle.argtypes = [ctypes.c_void_p]
         handles = []

@@ -16,7 +16,7 @@ _GUARD_TEST_USER = 'guard-security-test-user'
 
 
 def _publish_with_isolated_cache(temp_root, destination, text):
-    with patch.object(outputs.tempfile, 'gettempdir', return_value=temp_root), \
+    with patch.object(outputs, '_guard_base', return_value=Path(temp_root)), \
             patch.object(outputs.getpass, 'getuser', return_value=_GUARD_TEST_USER):
         outputs.write_outputs([(destination, text)], force=False)
 
@@ -456,6 +456,7 @@ class WindowsGuardDescriptorParserTests(unittest.TestCase):
         private = f'D:P(A;OICI;FA;;;{user})(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'
         outputs._validate_windows_security_descriptor(user, private, user)
         outputs._validate_windows_security_descriptor('S-1-5-32-544', private, user)
+        outputs._validate_windows_security_descriptor('LA', private, user)
         outputs._validate_windows_security_descriptor('S-1-5-21-111-222-333-500', private, user)
         unsafe = [
             ('S-1-5-21-111-222-333-999', private, 'foreign owner'),
@@ -496,9 +497,13 @@ class WindowsGuardSecurityTests(unittest.TestCase):
 
     @contextmanager
     def isolated_cache(self, base=None):
-        with patch.object(outputs.tempfile, 'gettempdir', return_value=str(base or self.root)), \
+        with patch.object(outputs, '_guard_base', return_value=Path(str(base or self.root))), \
                 patch.object(outputs.getpass, 'getuser', return_value=_GUARD_TEST_USER):
             yield
+
+    def test_windows_guard_base_uses_private_local_app_data(self):
+        with patch.dict(os.environ, {'LOCALAPPDATA': str(self.root)}):
+            self.assertEqual(outputs._guard_base(), self.root / 'PlanBenchSQLite')
 
     def test_normally_created_cache_and_opened_lock_have_current_user_ownership(self):
         with self.isolated_cache():
@@ -575,7 +580,7 @@ class PublicationGuardSecurityTests(unittest.TestCase):
     @contextmanager
     def isolated_cache(self, base=None):
         base = self.root if base is None else Path(base)
-        with patch.object(outputs.tempfile, 'gettempdir', return_value=str(base)), \
+        with patch.object(outputs, '_guard_base', return_value=Path(str(base))), \
                 patch.object(outputs.getpass, 'getuser', return_value=_GUARD_TEST_USER):
             yield
 

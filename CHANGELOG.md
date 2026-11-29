@@ -3,7 +3,7 @@
 
 ## 0.2.2 — 2026-11-30
 
-- Validate Windows guard ownership and protected DACLs, retain directory handles against renames, bind locks to opened file identities, and version the secure cache namespace.
+- Validate Windows guard ownership and protected DACLs, retain directory handles against renames, bind locks to opened file identities, and keep the versioned cache under private LocalAppData.
 
 - Align public governance, bilingual quickstarts, issue templates, and documentation validation.
 - Run CLI and suite experiments in spawned workers with hard outer deadlines, bounded IPC, fail-closed schema-1 evidence, and termination/reaping; retain the cooperative in-process API for trusted callers.
