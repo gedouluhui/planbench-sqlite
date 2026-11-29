@@ -140,7 +140,8 @@ def _validate_windows_security_descriptor(owner, dacl, user_sid):
     model because Windows allows them to take ownership and bypass locks.
     """
     if (type(owner) is not str or type(dacl) is not str or type(user_sid) is not str
-            or owner != user_sid or not dacl.startswith('D:P') or len(dacl) > 65536):
+            or owner not in {user_sid, *_WINDOWS_TRUSTED_SIDS}
+            or not dacl.startswith('D:P') or len(dacl) > 65536):
         raise _windows_unavailable()
     # The owner section ends at the DACL; reject unexpected/multiple sections.
     if dacl.count('D:') != 1 or dacl[3:].lstrip().startswith('(') is False:
