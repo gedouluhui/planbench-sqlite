@@ -110,6 +110,14 @@ _WINDOWS_RIGHT_BITS = {
 }
 
 
+def _windows_trusted_owner(owner, user_sid):
+    if type(owner) is not str:
+        return False
+    if owner in {user_sid, *_WINDOWS_TRUSTED_SIDS}:
+        return True
+    return re.fullmatch(r'S-1-5-21-[0-9]+-[0-9]+-[0-9]+-(?:500|512)', owner) is not None
+
+
 def _windows_unavailable():
     return OSError('Report publication guard cache is unavailable')
 
@@ -140,12 +148,13 @@ def _validate_windows_security_descriptor(owner, dacl, user_sid):
     model because Windows allows them to take ownership and bypass locks.
     """
     if (type(owner) is not str or type(dacl) is not str or type(user_sid) is not str
-            or owner not in {user_sid, *_WINDOWS_TRUSTED_SIDS}
+            or not _windows_trusted_owner(owner, user_sid)
             or not dacl.startswith('D:P') or len(dacl) > 65536):
-        trusted_owner = type(owner) is str and owner in {user_sid, *_WINDOWS_TRUSTED_SIDS}
+        trusted_owner = _windows_trusted_owner(owner, user_sid)
         dacl_prefix = dacl[:8] if type(dacl) is str else None
+        owner_rid = owner.rsplit('-', 1)[-1] if type(owner) is str else None
         raise OSError('Report publication guard cache is unavailable '
-                      f'(owner_trusted={trusted_owner}, dacl_prefix={dacl_prefix!r})')
+                      f'(owner_trusted={trusted_owner}, owner_rid={owner_rid!r}, dacl_prefix={dacl_prefix!r})')
     # The owner section ends at the DACL; reject unexpected/multiple sections.
     if dacl.count('D:') != 1 or dacl[3:].lstrip().startswith('(') is False:
         raise _windows_unavailable()

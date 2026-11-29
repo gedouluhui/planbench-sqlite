@@ -456,8 +456,10 @@ class WindowsGuardDescriptorParserTests(unittest.TestCase):
         private = f'D:P(A;OICI;FA;;;{user})(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'
         outputs._validate_windows_security_descriptor(user, private, user)
         outputs._validate_windows_security_descriptor('S-1-5-32-544', private, user)
+        outputs._validate_windows_security_descriptor('S-1-5-21-111-222-333-500', private, user)
         unsafe = [
             ('S-1-5-21-111-222-333-999', private, 'foreign owner'),
+            ('S-1-5-21-111-222-333-501', private, 'foreign local user'),
             (user, None, 'null DACL grants everyone access'),
             (user, 'D:P(A;OICI;FA;;;WD)', 'Everyone write'),
             (user, 'D:P(A;OICI;GW;;;WD)', 'Everyone generic write'),
