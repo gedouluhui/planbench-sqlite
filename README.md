@@ -209,7 +209,7 @@ Expected: The changed predicate produces different typed rows and exits 1.
 Evidence uses real SQLite databases, backup snapshots including committed WAL data, deny-by-default SQL authorization, strict typed row comparison, a spawned hard-deadline worker, subprocess exit-code tests, transactional output rollback, output protection, and mutation checks. Results are one-snapshot evidence, not a proof that arbitrary SQL queries are equivalent.
 
 ### Support status
-Version 0.2.1 supports Python 3.11+ with SQLite. It is an early, narrowly scoped tool for trusted local ordinary SQLite databases. Maintenance is best-effort with no SLA or production certification.
+Version 0.2.2 supports Python 3.11+ with SQLite. It is an early, narrowly scoped tool for trusted local ordinary SQLite databases. Maintenance is best-effort with no SLA or production certification.
 
 ### Limitations
 It is not a sandbox for malicious databases or SQL denial of service. The CLI hard watchdog is not a hard RSS cap or real-time OS guarantee; the in-process Python API remains cooperative. Reports omit rows and bound values but retain SQL text, literals, identifiers, and the database basename.

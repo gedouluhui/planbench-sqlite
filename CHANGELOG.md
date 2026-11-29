@@ -1,7 +1,7 @@
 # Changelog
 
 
-## Unreleased
+## 0.2.2 — 2026-11-30
 
 - Validate Windows guard ownership and protected DACLs, retain directory handles against renames, bind locks to opened file identities, and version the secure cache namespace.
 
@@ -12,6 +12,8 @@
 - Guard canonical destinations/inodes and output pairs with fixed per-user OS locks, revalidate identities before replace/rollback, mark hard-link publication immediately, and make post-commit cleanup best-effort.
 - Add real CLI/suite native-timeout integrations and spawn-safe public Python examples.
 - Pin external Actions to resolved commit SHAs and build tooling to tested exact versions; record reproducible validation evidence.
+
+## Unreleased
 
 ## 0.2.1 — 2026-11-29
 
