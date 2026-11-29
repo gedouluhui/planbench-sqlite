@@ -1,3 +1,8 @@
+from contextlib import contextmanager
+import ctypes
+from ctypes import wintypes
+import hashlib
+import multiprocessing
 import os
 from pathlib import Path
 import tempfile
@@ -5,6 +10,27 @@ import unittest
 from unittest.mock import patch
 
 from planbench_sqlite import outputs
+
+
+_GUARD_TEST_USER = 'guard-security-test-user'
+
+
+def _publish_with_isolated_cache(temp_root, destination, text):
+    with patch.object(outputs, '_guard_base', return_value=Path(temp_root)), \
+            patch.object(outputs.getpass, 'getuser', return_value=_GUARD_TEST_USER):
+        outputs.write_outputs([(destination, text)], force=False)
+
+
+def _stat_with_uid(info, uid):
+    fields = list(info)
+    fields[4] = uid
+    return os.stat_result(fields)
+
+
+def _stat_with_inode(info, inode):
+    fields = list(info)
+    fields[1] = inode
+    return os.stat_result(fields)
 
 
 class PublicationFailureTests(unittest.TestCase):
@@ -333,6 +359,388 @@ class PublicationFailureTests(unittest.TestCase):
         self.assertEqual(len(backups), 1)
         self.assertEqual(backups[0].read_bytes(), original)
         self.assertFalse(self.html_path.exists())
+
+
+def _windows_checked(result):
+    if not result:
+        raise ctypes.WinError(ctypes.get_last_error())
+    return result
+
+
+def _windows_user_sid():
+    """Read the real process-token SID without consulting production helpers."""
+    class TokenUser(ctypes.Structure):
+        _fields_ = [('sid', ctypes.POINTER(ctypes.c_byte)), ('attributes', wintypes.DWORD)]
+
+    advapi = ctypes.WinDLL('advapi32', use_last_error=True)
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    advapi.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD,
+                                        ctypes.POINTER(wintypes.HANDLE)]
+    advapi.GetTokenInformation.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p,
+                                           wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)]
+    advapi.ConvertSidToStringSidW.argtypes = [ctypes.c_void_p,
+                                              ctypes.POINTER(ctypes.POINTER(ctypes.c_wchar))]
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel.GetCurrentProcess.restype = wintypes.HANDLE
+    kernel.LocalFree.argtypes = [ctypes.c_void_p]
+    token = wintypes.HANDLE()
+    _windows_checked(advapi.OpenProcessToken(kernel.GetCurrentProcess(), 8, ctypes.byref(token)))
+    try:
+        size = wintypes.DWORD()
+        advapi.GetTokenInformation(token, 1, None, 0, ctypes.byref(size))
+        buffer = ctypes.create_string_buffer(size.value)
+        _windows_checked(advapi.GetTokenInformation(token, 1, buffer, size, ctypes.byref(size)))
+        user = ctypes.cast(buffer, ctypes.POINTER(TokenUser)).contents
+        text = ctypes.POINTER(ctypes.c_wchar)()
+        _windows_checked(advapi.ConvertSidToStringSidW(user.sid, ctypes.byref(text)))
+        try:
+            return ctypes.wstring_at(text)
+        finally:
+            kernel.LocalFree(text)
+    finally:
+        kernel.CloseHandle(token)
+
+
+def _windows_get_security(path):
+    """Return real owner/DACL SDDL independently of the production parser."""
+    advapi = ctypes.WinDLL('advapi32', use_last_error=True)
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    advapi.GetFileSecurityW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD,
+                                        ctypes.c_void_p, wintypes.DWORD,
+                                        ctypes.POINTER(wintypes.DWORD)]
+    advapi.ConvertSecurityDescriptorToStringSecurityDescriptorW.argtypes = [
+        ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD,
+        ctypes.POINTER(ctypes.POINTER(ctypes.c_wchar)), ctypes.POINTER(wintypes.DWORD)]
+    kernel.LocalFree.argtypes = [ctypes.c_void_p]
+    size = wintypes.DWORD()
+    advapi.GetFileSecurityW(str(path), 5, None, 0, ctypes.byref(size))
+    descriptor = ctypes.create_string_buffer(size.value)
+    _windows_checked(advapi.GetFileSecurityW(str(path), 5, descriptor, size, ctypes.byref(size)))
+    text = ctypes.POINTER(ctypes.c_wchar)()
+    _windows_checked(advapi.ConvertSecurityDescriptorToStringSecurityDescriptorW(
+        descriptor, 1, 5, ctypes.byref(text), None))
+    try:
+        return ctypes.wstring_at(text)
+    finally:
+        kernel.LocalFree(text)
+
+
+def _windows_set_security(path, sddl):
+    """Install a real protected DACL via native APIs, never icacls."""
+    advapi = ctypes.WinDLL('advapi32', use_last_error=True)
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    advapi.ConvertStringSecurityDescriptorToSecurityDescriptorW.argtypes = [
+        wintypes.LPCWSTR, wintypes.DWORD, ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(wintypes.DWORD)]
+    advapi.SetFileSecurityW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, ctypes.c_void_p]
+    kernel.LocalFree.argtypes = [ctypes.c_void_p]
+    descriptor = ctypes.c_void_p()
+    _windows_checked(advapi.ConvertStringSecurityDescriptorToSecurityDescriptorW(
+        sddl, 1, ctypes.byref(descriptor), None))
+    try:
+        _windows_checked(advapi.SetFileSecurityW(str(path), 4, descriptor))
+    finally:
+        kernel.LocalFree(descriptor)
+
+
+def _windows_private_dacl(user_sid):
+    return (f'D:P(A;OICI;FA;;;{user_sid})(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)')
+
+
+def _windows_unsafe_dacl(user_sid):
+    return _windows_private_dacl(user_sid) + '(A;OICI;FA;;;WD)'
+
+
+class WindowsGuardDescriptorParserTests(unittest.TestCase):
+    def test_owner_and_dacl_validation_fails_closed(self):
+        user = 'S-1-5-21-111-222-333-1001'
+        private = f'D:P(A;OICI;FA;;;{user})(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'
+        outputs._validate_windows_security_descriptor(user, private, user)
+        outputs._validate_windows_security_descriptor('S-1-5-32-544', private, user)
+        outputs._validate_windows_security_descriptor('LA', private, user)
+        outputs._validate_windows_security_descriptor('S-1-5-21-111-222-333-500', private, user)
+        unsafe = [
+            ('S-1-5-21-111-222-333-999', private, 'foreign owner'),
+            ('S-1-5-21-111-222-333-501', private, 'foreign local user'),
+            (user, None, 'null DACL grants everyone access'),
+            (user, 'D:P(A;OICI;FA;;;WD)', 'Everyone write'),
+            (user, 'D:P(A;OICI;GW;;;WD)', 'Everyone generic write'),
+            (user, 'D:P(A;OICI;WA;;;WD)', 'Everyone write attributes'),
+            (user, 'D:P(A;OICI;DE;;;WD)', 'Everyone delete'),
+            (user, 'D:P(A;OICI;WO;;;WD)', 'Everyone ownership change'),
+            (user, f'D:P(A;OICI;FA;;;{user})(D;OICI;FA;;;WD)', 'explicit deny'),
+            (user, 'D:P(A;OICI;FA;;;WD)(A;;FA;;;XX)', 'unknown ACE type'),
+            (user, 'D:P(A;OICI;FA;;;', 'truncated ACE'),
+            (user, 'X:P(A;OICI;FA;;;WD)', 'missing DACL'),
+        ]
+        for owner, dacl, reason in unsafe:
+            with self.subTest(reason=reason), self.assertRaises(OSError):
+                outputs._validate_windows_security_descriptor(owner, dacl, user)
+        # Read/execute access does not let another local user control lock names.
+        outputs._validate_windows_security_descriptor(
+            user, 'D:P(A;OICI;FA;;;LA)', user)
+        outputs._validate_windows_security_descriptor(
+            user, f'D:P(A;OICI;FA;;;{user})(A;OICI;GR;;;WD)(A;OICI;FA;;;SY)', user)
+
+
+@unittest.skipUnless(os.name == 'nt', 'real Windows ownership and DACLs')
+class WindowsGuardSecurityTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.user_sid = _windows_user_sid()
+        self.destination = self.root / 'report.json'
+
+    def cache_paths(self, base):
+        uid = str(os.getuid()) if hasattr(os, 'getuid') else 'windows'
+        token = hashlib.sha256((uid + '\0' + _GUARD_TEST_USER + '\0guard-v2').encode('utf-8')).hexdigest()[:16]
+        user_root = Path(base) / ('planbench-sqlite-' + token)
+        return user_root, user_root / 'guards'
+
+    @contextmanager
+    def isolated_cache(self, base=None):
+        with patch.object(outputs, '_guard_base', return_value=Path(str(base or self.root))), \
+                patch.object(outputs.getpass, 'getuser', return_value=_GUARD_TEST_USER):
+            yield
+
+    def test_windows_guard_base_uses_private_local_app_data(self):
+        with patch.dict(os.environ, {'LOCALAPPDATA': str(self.root)}):
+            self.assertEqual(outputs._guard_base(), self.root / 'PlanBenchSQLite')
+
+    def test_normally_created_cache_and_opened_lock_have_current_user_ownership(self):
+        with self.isolated_cache():
+            outputs.write_outputs([(self.destination, 'published\n')], force=False)
+            user_root, cache = self.cache_paths(self.root)
+            for path in (user_root, cache, *cache.glob('*.lock')):
+                with self.subTest(path=path.name):
+                    descriptor = _windows_get_security(path)
+                    owner_section = descriptor.split('D:', 1)[0]
+                    owner = owner_section[2:].split('G:', 1)[0]
+                    dacl = 'D:' + descriptor.split('D:', 1)[1]
+                    self.assertTrue(outputs._windows_trusted_owner(owner, self.user_sid))
+                    outputs._validate_windows_security_descriptor(owner, dacl, self.user_sid)
+            self.assertEqual(self.destination.read_text(), 'published\n')
+
+    def test_precreated_cache_directory_with_untrusted_writable_dacl_is_rejected(self):
+        for component in ('user_root', 'guards'):
+            with self.subTest(component=component):
+                base = self.root / component
+                base.mkdir()
+                user_root, cache = self.cache_paths(base)
+                user_root.mkdir()
+                _windows_set_security(user_root, 'O:' + self.user_sid + _windows_private_dacl(self.user_sid))
+                cache.mkdir()
+                target = user_root if component == 'user_root' else cache
+                _windows_set_security(target, 'O:' + self.user_sid + _windows_unsafe_dacl(self.user_sid))
+                destination = base / 'report.json'
+                with self.isolated_cache(base), self.assertRaises(OSError):
+                    outputs.write_outputs([(destination, 'must not publish\n')], force=False)
+                self.assertFalse(destination.exists())
+
+    def test_precreated_lock_with_untrusted_writable_dacl_is_rejected_before_staging(self):
+        with self.isolated_cache():
+            user_root, cache = self.cache_paths(self.root)
+            user_root.mkdir()
+            _windows_set_security(user_root, 'O:' + self.user_sid + _windows_private_dacl(self.user_sid))
+            cache.mkdir()
+            _windows_set_security(cache, 'O:' + self.user_sid + _windows_private_dacl(self.user_sid))
+            lock = cache / '00.lock'
+            lock.write_bytes(b'')
+            _windows_set_security(lock, 'O:' + self.user_sid + _windows_unsafe_dacl(self.user_sid))
+            with patch.object(outputs, '_GUARD_SLOTS', 1), self.assertRaises(OSError):
+                outputs.write_outputs([(self.destination, 'must not publish\n')], force=False)
+            self.assertEqual(lock.read_bytes(), b'')
+            self.assertFalse(self.destination.exists())
+            self.assertEqual(list(self.root.glob('.planbench-stage-*')), [])
+
+    def test_opened_guard_directory_cannot_be_renamed_during_transaction(self):
+        with self.isolated_cache():
+            with outputs._destination_guard([self.destination]):
+                _, cache = self.cache_paths(self.root)
+                with self.assertRaises(OSError):
+                    cache.rename(self.root / 'renamed-guards')
+
+
+class PublicationGuardSecurityTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.destination = self.root / 'report.json'
+
+    def cache_paths(self, base=None, uid=None):
+        base = self.root if base is None else Path(base)
+        if uid is None:
+            try:
+                uid = os.getuid()
+            except AttributeError:
+                uid = 'windows'
+        token = hashlib.sha256((str(uid) + '\0' + _GUARD_TEST_USER + '\0guard-v2').encode('utf-8')).hexdigest()[:16]
+        user_root = base / ('planbench-sqlite-' + token)
+        return user_root, user_root / 'guards'
+
+    @contextmanager
+    def isolated_cache(self, base=None):
+        base = self.root if base is None else Path(base)
+        with patch.object(outputs, '_guard_base', return_value=Path(str(base))), \
+                patch.object(outputs.getpass, 'getuser', return_value=_GUARD_TEST_USER):
+            yield
+
+    def make_private_cache(self, base=None, uid=None):
+        user_root, cache = self.cache_paths(base, uid)
+        user_root.mkdir(mode=0o700)
+        cache.mkdir(mode=0o700)
+        return user_root, cache
+
+    @unittest.skipUnless(os.name != 'nt', 'POSIX directory permission bits')
+    def test_world_writable_precreated_guard_ancestor_is_rejected(self):
+        for component in ('user_root', 'guards'):
+            with self.subTest(component=component):
+                base = self.root / component
+                base.mkdir()
+                user_root, cache = self.cache_paths(base)
+                user_root.mkdir(mode=0o700)
+                cache.mkdir(mode=0o700)
+                (user_root if component == 'user_root' else cache).chmod(0o777)
+                with self.isolated_cache(base), self.assertRaises(OSError):
+                    outputs.write_outputs([(base / 'report.json', 'must not publish\n')], force=False)
+                self.assertFalse((base / 'report.json').exists())
+
+    def test_symlinked_guard_ancestor_is_rejected(self):
+        base = self.root / 'base'
+        base.mkdir()
+        external = self.root / 'external'
+        external.mkdir()
+        user_root, cache = self.cache_paths(base)
+        try:
+            user_root.symlink_to(external, target_is_directory=True)
+        except (NotImplementedError, OSError) as exc:
+            self.skipTest('directory symlinks unavailable: ' + type(exc).__name__)
+        with self.isolated_cache(base), self.assertRaises(OSError):
+            outputs.write_outputs([(self.destination, 'must not publish\n')], force=False)
+        self.assertFalse(self.destination.exists())
+        self.assertFalse(cache.exists())
+
+    def test_foreign_owned_guard_root_is_rejected_with_simulated_owner(self):
+        current_uid = os.getuid() if hasattr(os, 'getuid') else 0
+        user_root, cache = self.make_private_cache(uid=current_uid)
+        real_lstat = Path.lstat
+
+        def foreign_owned_root(path, *args, **kwargs):
+            info = real_lstat(path, *args, **kwargs)
+            if path == cache:
+                return _stat_with_uid(info, current_uid + 1)
+            return info
+
+        with self.isolated_cache(), \
+                patch.object(outputs.os, 'getuid', return_value=current_uid, create=True), \
+                patch.object(Path, 'lstat', foreign_owned_root), self.assertRaises(OSError):
+            outputs.write_outputs([(self.destination, 'must not publish\n')], force=False)
+        self.assertFalse(self.destination.exists())
+
+    def test_symlinked_lock_file_is_rejected_without_touching_target(self):
+        with self.isolated_cache():
+            user_root, cache = self.make_private_cache()
+            target = self.root / 'lock-target'
+            target.write_bytes(b'untouched lock target\n')
+            lock = cache / '00.lock'
+            try:
+                lock.symlink_to(target)
+            except (NotImplementedError, OSError) as exc:
+                self.skipTest('file symlinks unavailable: ' + type(exc).__name__)
+            with patch.object(outputs, '_GUARD_SLOTS', 1), self.assertRaises(OSError):
+                outputs.write_outputs([(self.destination, 'must not publish\n')], force=False)
+        self.assertEqual(target.read_bytes(), b'untouched lock target\n')
+        self.assertFalse(self.destination.exists())
+
+    @unittest.skipUnless(os.name != 'nt', 'POSIX file permission bits')
+    def test_world_writable_precreated_lock_file_is_rejected(self):
+        with self.isolated_cache():
+            user_root, cache = self.make_private_cache()
+            lock = cache / '00.lock'
+            lock.write_bytes(b'\0')
+            lock.chmod(0o666)
+            with patch.object(outputs, '_GUARD_SLOTS', 1), self.assertRaises(OSError):
+                outputs.write_outputs([(self.destination, 'must not publish\n')], force=False)
+        self.assertFalse(self.destination.exists())
+
+    def test_foreign_owned_opened_lock_is_rejected_with_simulated_owner(self):
+        current_uid = os.getuid() if hasattr(os, 'getuid') else 0
+        with self.isolated_cache():
+            self.make_private_cache(uid=current_uid)
+            real_fstat = os.fstat
+
+            def foreign_owned_lock(descriptor):
+                info = real_fstat(descriptor)
+                return _stat_with_uid(info, current_uid + 1)
+
+            with patch.object(outputs, '_GUARD_SLOTS', 1), \
+                    patch.object(outputs.os, 'getuid', return_value=current_uid, create=True), \
+                    patch.object(outputs.os, 'fstat', side_effect=foreign_owned_lock), \
+                    self.assertRaises(OSError):
+                with outputs._destination_guard([self.destination]):
+                    pass
+        self.assertFalse(self.destination.exists())
+
+    def test_opened_lock_identity_must_match_its_directory_entry(self):
+        with self.isolated_cache():
+            self.make_private_cache()
+            real_fstat = os.fstat
+
+            def replaced_lock_identity(descriptor):
+                info = real_fstat(descriptor)
+                return _stat_with_inode(info, info.st_ino + 1)
+
+            with patch.object(outputs, '_GUARD_SLOTS', 1), \
+                    patch.object(outputs.os, 'fstat', side_effect=replaced_lock_identity), \
+                    self.assertRaises(OSError):
+                with outputs._destination_guard([self.destination]):
+                    pass
+        self.assertFalse(self.destination.exists())
+
+    @unittest.skipUnless(hasattr(os, 'mkfifo'), 'POSIX named pipes')
+    def test_precreated_named_pipe_lock_is_rejected(self):
+        with self.isolated_cache():
+            user_root, cache = self.make_private_cache()
+            os.mkfifo(cache / '00.lock', 0o600)
+            with patch.object(outputs, '_GUARD_SLOTS', 1), self.assertRaises(OSError):
+                outputs.write_outputs([(self.destination, 'must not publish\n')], force=False)
+        self.assertFalse(self.destination.exists())
+
+    def test_concurrent_processes_publish_independent_reports(self):
+        destinations = []
+        slots = set()
+        for index in range(outputs._GUARD_SLOTS):
+            destination = self.root / f'concurrent-{index}.json'
+            identity = os.path.normcase(str(destination.resolve()))
+            key = 'destination\0' + identity
+            slot = int.from_bytes(hashlib.sha256(key.encode('utf-8')).digest()[:8], 'big') % outputs._GUARD_SLOTS
+            if slot not in slots:
+                destinations.append(destination)
+                slots.add(slot)
+                if len(destinations) == 2:
+                    break
+        self.assertEqual(len(destinations), 2)
+        context = multiprocessing.get_context('spawn')
+        processes = [context.Process(target=_publish_with_isolated_cache,
+                                     args=(str(self.root), str(path), f'writer {index}\n'))
+                     for index, path in enumerate(destinations)]
+        try:
+            for process in processes:
+                process.start()
+            for process in processes:
+                process.join(15)
+                self.assertFalse(process.is_alive(), 'concurrent publisher did not finish')
+                self.assertEqual(process.exitcode, 0, 'concurrent publisher failed')
+        finally:
+            for process in processes:
+                if process.is_alive():
+                    process.terminate()
+            for process in processes:
+                process.join(5)
+                process.close()
+        for index, destination in enumerate(destinations):
+            self.assertEqual(destination.read_text(), f'writer {index}\n')
 
 
 if __name__ == '__main__':

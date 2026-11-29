@@ -10,7 +10,7 @@ Start with a concrete query experiment or a minimal failing test. This project p
 
 ## Development setup
 
-Supported version: **0.2.0** with Python 3.11+ and SQLite.
+Supported version: **0.2.2** with Python 3.11+ and SQLite.
 
 ```sh
 python -m pip install -e .
