@@ -142,7 +142,10 @@ def _validate_windows_security_descriptor(owner, dacl, user_sid):
     if (type(owner) is not str or type(dacl) is not str or type(user_sid) is not str
             or owner not in {user_sid, *_WINDOWS_TRUSTED_SIDS}
             or not dacl.startswith('D:P') or len(dacl) > 65536):
-        raise _windows_unavailable()
+        trusted_owner = type(owner) is str and owner in {user_sid, *_WINDOWS_TRUSTED_SIDS}
+        dacl_prefix = dacl[:8] if type(dacl) is str else None
+        raise OSError('Report publication guard cache is unavailable '
+                      f'(owner_trusted={trusted_owner}, dacl_prefix={dacl_prefix!r})')
     # The owner section ends at the DACL; reject unexpected/multiple sections.
     if dacl.count('D:') != 1 or dacl[3:].lstrip().startswith('(') is False:
         raise _windows_unavailable()
