@@ -103,6 +103,19 @@ class CliTests(unittest.TestCase):
         self.assertEqual(self.invoke('compare', out / 'limited.json').returncode, 2)
         self.assertEqual(self.invoke('demo', '--out', out).returncode, 2)
 
+    def test_demo_generates_lab_reports_and_reusable_suite(self):
+        out = self.root / 'lab-demo'
+        r = self.invoke('demo', '--out', out)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        report = json.loads((out / 'lab.json').read_text(encoding='utf-8'))
+        self.assertEqual(report['kind'], 'lab')
+        self.assertEqual(report['status'], 'equivalent')
+        self.assertEqual(report['counts']['total'], 2)
+        self.assertTrue((out / 'lab.html').is_file())
+        self.assertTrue((out / 'lab-cases' / 'lab-suite.json').is_file())
+        suite = self.invoke('suite', out / 'lab-cases' / 'lab-suite.json')
+        self.assertEqual(suite.returncode, 0, suite.stderr)
+
     def test_compare_uses_hard_watchdog_with_case_timeout(self):
         self.assertIsNotNone(cli)
         self.assertIsNotNone(watchdog)
