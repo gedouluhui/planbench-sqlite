@@ -65,6 +65,29 @@ The database path is relative to the case file, not your shell's directory. Exis
 
 You can also compare two different SELECT queries by changing `candidate.sql` and its bound parameters. Candidate indexes are optional. Only ordinary nonunique indexes over explicitly named existing columns are supported. There is no arbitrary setup SQL or source migration.
 
+## Compare up to 32 index recipes in one lab
+
+Use `lab` when one query has several index candidates. Each `--index` is the same ordinary index object accepted by a case file. Repeat `--param` in positional order; each value must be one JSON scalar (`17`, `1.5`, `true`, `null`, or a quoted JSON string).
+
+```sh
+planbench-sqlite lab shop.sqlite \
+  "SELECT id, total_cents FROM orders WHERE customer_id = ? ORDER BY id" \
+  --param 17 --comparison ordered \
+  --index '{"name":"orders_customer","table":"orders","columns":["customer_id"]}' \
+  --index '{"name":"orders_customer_total","table":"orders","columns":["customer_id","total_cents"]}' \
+  --json lab.json --html lab.html --cases-dir lab-cases
+```
+
+The baseline and every recipe run on a **fresh clone of the same backup snapshot**. Every supplied recipe has an ordered arm, including malformed or blocked recipes. The lab uses the existing exact typed comparison and worst-outcome exit codes: any incomplete arm exits 2; otherwise any changed result exits 1; only all completed matches exit 0. It does not rank recipes by time, select a winner, or recommend an index.
+
+`--cases-dir` must be new. It writes one standard schema-1 case per recipe plus `lab-suite.json`, so the same candidates can be rerun later:
+
+```sh
+planbench-sqlite suite lab-cases/lab-suite.json --json suite.json --html suite.html
+```
+
+The generated suite takes independent snapshots per case; the lab itself shares one snapshot across arms. `--timeout`, `--max-database-bytes` and `--max-progress-calls` expose bounded lab budgets for larger fixtures. `demo --out demo-output` now also writes `lab.json`, `lab.html`, `lab-cases/`, and a runnable two-recipe lab suite.
+
 ## Pinpoint the difference without exporting your data
 
 A `different` result now includes exact matched, missing and extra **row occurrence** counts, schema changes by column position, and bounded type/location examples. Ordered comparisons also identify the first unequal row and changed column positions. Reordering can give zero missing/extra rows while still failing ordered comparison.
@@ -115,7 +138,8 @@ This is **one-snapshot evidence**, not proof that arbitrary SQL queries are equi
 ```text
 read-only source ── SQLite backup ── consistent snapshot
                                       ├─ fresh baseline clone ── plan + query ─┐
-                                      └─ fresh candidate clone + indexes ────┤
+                                      ├─ fresh recipe clone + indexes ────────┤
+                                      └─ fresh recipe clone + indexes ────────┤
                                               exact bounded row comparison ──┴─ JSON / HTML
                      spawned worker + hard outer deadline around the full pipeline
 ```
@@ -177,9 +201,10 @@ The `__main__` guard and top-level `main()` are required for Windows and other s
 python -m pip install -e .
 python -m unittest discover -s tests -v
 python scripts/mutation_check.py
+python scripts/make_ecommerce_fixture.py .local/ecommerce/shop.sqlite
 ```
 
-Tests execute real SQLite databases and real CLI subprocesses, including source-file protection, committed WAL data, result-type distinctions, duplicate multiplicity, incomplete runs and report injection strings. No paid service is needed. Build with `python -m pip install build==1.5.0 setuptools==78.1.0 wheel==0.45.1` followed by `python -m build`. See [validation evidence](docs/VALIDATION.md).
+The fixture generator defaults to 1,000,000 deterministic orders plus 10,000 customers, refuses an existing output, verifies `integrity_check`, and prints a SHA-256 fingerprint. CI runs it on Ubuntu and exercises three index recipes followed by the generated regression suite. Tests execute real SQLite databases and real CLI subprocesses, including source-file protection, committed WAL data, result-type distinctions, duplicate multiplicity, incomplete runs and report injection strings. No paid service is needed. Build with `python -m pip install build==1.5.0 setuptools==78.1.0 wheel==0.45.1` followed by `python -m build`. See [validation evidence](docs/VALIDATION.md).
 
 MIT licensed. The implementation and demonstration data are original to this project; Python's bundled SQLite retains its own license terms. Development was AI-assisted; correctness claims must be supported by reproducible tests, not authorship claims.
 

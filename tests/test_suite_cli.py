@@ -86,8 +86,8 @@ class SuiteCliTests(unittest.TestCase):
         self.assertIsNone(report['baseline']['result_sha256'])
         self.assertIsNone(report['candidate']['result_sha256'])
         self.assertIsNone(report['difference'])
-        self.assertIn('budget',report['baseline']['error'].lower())
-        self.assertIn('budget',report['candidate']['error'].lower())
+        self.assertRegex(report['baseline']['error'].lower(), r'budget|hard deadline')
+        self.assertRegex(report['candidate']['error'].lower(), r'budget|hard deadline')
 
     def test_demo_generates_three_suite_outcomes(self):
         target=self.root/'demo'

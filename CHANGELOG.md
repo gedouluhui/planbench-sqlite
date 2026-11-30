@@ -15,6 +15,11 @@
 
 ## Unreleased
 
+- Add the multi-arm `lab` CLI and Python API for one query plus up to 32 user-supplied ordinary index recipes, with a fresh clone per arm from one backup snapshot.
+- Account for every recipe, including malformed and blocked candidates, while preserving exact typed comparison and the existing equivalent/different/inconclusive exit codes 0/1/2; never select a timing-based winner.
+- Generate reusable schema-1 cases and a suite manifest from a lab, and extend the offline demo with lab JSON, HTML and a runnable two-recipe suite.
+- Add a deterministic million-order e-commerce fixture and an Ubuntu CI lab/suite job; trigger CI for `v*` tags as well as main pushes and pull requests.
+
 ## 0.2.1 — 2026-11-29
 
 - Reject contradictory schema/equality evidence, delayed trailing IPC bytes and malformed framed reports without establishing equivalence.

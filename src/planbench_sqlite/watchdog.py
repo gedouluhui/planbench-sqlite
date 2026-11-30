@@ -18,6 +18,7 @@ import time
 
 from .engine import _run_validated, new_report
 from .engine_config import MAX_LIMITS, validate_config
+from .lab import _new_report as _new_lab_report, _run_lab_validated, validate_lab_config
 
 _MAX_REPORT_BYTES = 4 * 1024 * 1024
 # Synchronous process creation cannot itself be interrupted. Very small budgets
@@ -36,10 +37,10 @@ class _WorkerCleanupError(RuntimeError):
     """A worker could not be positively reaped; no raw OS detail is exposed."""
 
 
-def _worker_main(connection, config, base_dir):
+def _worker_main(connection, config, base_dir, mode='experiment'):
     """Top-level spawn target: return bounded schema JSON or no report at all."""
     try:
-        report = _run_validated(config, base_dir)
+        report = _run_lab_validated(config, base_dir) if mode == 'lab' else _run_validated(config, base_dir)
         payload = json.dumps(report, ensure_ascii=False, allow_nan=False,
                              separators=(',', ':')).encode('utf-8')
         if len(payload) <= _MAX_REPORT_BYTES:
@@ -72,6 +73,125 @@ def _failed_report(config, base_dir, reason):
     report['notes'].append(
         'The outer worker deadline covers startup observation, IPC and shutdown; incomplete evidence is discarded.')
     return report
+
+
+def _failed_lab_report(config, base_dir, reason):
+    path = (Path(base_dir) / config['database']).resolve()
+    report = _new_lab_report(config, path)
+    arm_input = {'sql': config['sql'], 'parameters': list(config['parameters']), 'indexes': []}
+    baseline = new_report({
+        'schema_version': 1, 'title': config['title'], 'database': config['database'],
+        'baseline': arm_input, 'candidate': arm_input, 'comparison': config['comparison'],
+        'limits': config['limits'],
+    }, path)['baseline']
+    baseline.update(status='limit', error=reason)
+    report['arms'].append({'id': 'baseline', 'label': 'Baseline', 'execution': 'limit',
+                           'status': 'baseline', 'recipe': None, 'reason': reason,
+                           'arm': baseline, 'difference': None})
+    for number, entry in enumerate(config['indexes'], 1):
+        arm = dict(baseline)
+        arm['index_definitions'] = []
+        label = entry['definition']['name'] if entry['definition'] else 'Invalid recipe ' + str(number)
+        report['arms'].append({'id': 'index-' + str(number).zfill(2), 'label': label,
+                               'execution': 'limit', 'status': 'inconclusive',
+                               'recipe': entry['recipe'], 'reason': reason,
+                               'arm': arm, 'difference': None})
+    report['counts'].update(equivalent=0, different=0, inconclusive=len(config['indexes']))
+    report['status'] = 'inconclusive'
+    report['notes'].append(
+        'The outer worker deadline covers startup observation, IPC and shutdown; incomplete evidence is discarded.')
+    return report
+
+
+def _valid_lab_report(value):
+    if not _exact_object(value, {'schema_version', 'kind', 'title', 'status', 'comparison',
+                                 'parameter_count', 'environment', 'source', 'limits', 'counts',
+                                 'arms', 'notes'}):
+        return False
+    if type(value['schema_version']) is not int or value['schema_version'] != 1 or value['kind'] != 'lab':
+        return False
+    if not _text(value['title']) or value['status'] not in ('equivalent', 'different', 'inconclusive'):
+        return False
+    if value['comparison'] not in ('multiset', 'ordered') or not _integer(value['parameter_count']):
+        return False
+    environment = value['environment']
+    if not _exact_object(environment, {'python', 'sqlite', 'tool_version', 'comparison_contract'}):
+        return False
+    if not all(_text(environment[key]) for key in environment) or environment['comparison_contract'] != 'typed-rows/v1':
+        return False
+    source = value['source']
+    if not _exact_object(source, {'database', 'snapshot_bytes'}) or not _text(source['database']):
+        return False
+    if source['snapshot_bytes'] is not None and not _integer(source['snapshot_bytes']):
+        return False
+    if not _valid_limits(value['limits']) or type(value['notes']) is not list or not all(_text(note) for note in value['notes']):
+        return False
+    arms = value['arms']
+    if type(arms) is not list or not 1 <= len(arms) <= 33:
+        return False
+    for index, item in enumerate(arms):
+        if not _exact_object(item, {'id', 'label', 'execution', 'status', 'recipe', 'reason', 'arm', 'difference'}):
+            return False
+        expected_id = 'baseline' if index == 0 else 'index-' + str(index).zfill(2)
+        if item['id'] != expected_id or not _text(item['label']) or not _text(item['reason']):
+            return False
+        if item['execution'] not in ('complete', 'blocked', 'limit', 'error') or not _valid_arm(item['arm']):
+            return False
+        if item['execution'] != ('complete' if item['arm']['status'] == 'complete' else item['arm']['status']):
+            return False
+        if item['arm']['row_count'] > value['limits']['max_rows'] or item['arm']['result_bytes'] > value['limits']['max_result_bytes'] or item['arm']['progress_calls'] > value['limits']['max_progress_calls']:
+            return False
+        if index == 0:
+            if item['status'] != 'baseline' or item['recipe'] is not None or item['difference'] is not None:
+                return False
+            continue
+        if item['execution'] == 'complete':
+            try:
+                validate_config({
+                    'schema_version': 1, 'title': 'Index recipe', 'database': 'unused.sqlite',
+                    'baseline': {'sql': 'SELECT 1'},
+                    'candidate': {'sql': 'SELECT 1', 'indexes': [item['recipe']]},
+                })
+            except (ValueError, TypeError, OverflowError, RecursionError):
+                return False
+        if item['status'] not in ('equivalent', 'different', 'inconclusive'):
+            return False
+        if arms[0]['arm']['status'] != 'complete' or item['arm']['status'] != 'complete':
+            if item['status'] != 'inconclusive' or item['difference'] is not None:
+                return False
+            continue
+        schema_equal = arms[0]['arm']['columns'] == item['arm']['columns']
+        equivalent = item['status'] == 'equivalent'
+        if equivalent and not schema_equal:
+            return False
+        pseudo = {'baseline': arms[0]['arm'], 'candidate': item['arm'],
+                  'comparison': value['comparison'], 'status': item['status'],
+                  'equality': {'schema_equal': schema_equal, 'equivalent': equivalent}}
+        if not _valid_difference(item['difference'], pseudo):
+            return False
+    candidates = arms[1:]
+    counts = {'total': len(candidates), **{state: sum(item['status'] == state for item in candidates)
+                                          for state in ('equivalent', 'different', 'inconclusive')}}
+    if value['counts'] != counts:
+        return False
+    expected = ('inconclusive' if arms[0]['execution'] != 'complete' or any(item['status'] == 'inconclusive' for item in candidates)
+                else 'different' if any(item['status'] == 'different' for item in candidates)
+                else 'equivalent')
+    if value['status'] != expected:
+        return False
+    if source['snapshot_bytes'] is not None and source['snapshot_bytes'] > value['limits']['max_database_bytes']:
+        return False
+    if (value['status'] != 'inconclusive' or any(item['execution'] == 'complete' for item in arms)) and source['snapshot_bytes'] is None:
+        return False
+    return True
+
+
+def _decode_lab_report(payload):
+    value = json.loads(payload.decode('utf-8'), object_pairs_hook=_json_object,
+                       parse_constant=_reject_json_constant)
+    if not _valid_lab_report(value):
+        raise ValueError('malformed worker lab report')
+    return value
 
 
 def _exact_object(value, keys):
@@ -562,20 +682,13 @@ def _close_endpoint(endpoint):
             pass
 
 
-def run_experiment_hard(config: dict, *, base_dir: str | Path = '.', timeout_seconds=5.0) -> dict:
-    """Run the full experiment in a spawned worker under an outer deadline.
-
-    Invalid configuration or deadline raises ValueError before spawning. Worker
-    startup, IPC and process-reaping delays consume the same deadline. Expiry,
-    early exit, malformed IPC or startup failure returns schema-1 inconclusive
-    evidence with both incomplete arms marked ``limit``.
-    """
-    config = validate_config(config)
+def _run_hard(config, base_dir, timeout_seconds, mode, decoder, failed_report):
+    """Shared spawned-worker deadline pipeline for experiment and lab evidence."""
     if (type(timeout_seconds) not in (int, float) or not math.isfinite(timeout_seconds)
             or not 0.001 <= timeout_seconds <= 600):
         raise ValueError('timeout_seconds must be finite and in [0.001, 600]')
     if timeout_seconds < _MIN_WORKER_TIMEOUT_SECONDS:
-        return _failed_report(config, base_dir, 'Hard deadline is too short for worker startup')
+        return failed_report(config, base_dir, 'Hard deadline is too short for worker startup')
     started = time.monotonic()
     deadline = started + timeout_seconds
     # Reserve part of the outer budget for termination and reaping rather than
@@ -589,7 +702,7 @@ def run_experiment_hard(config: dict, *, base_dir: str | Path = '.', timeout_sec
         try:
             context = multiprocessing.get_context('spawn')
             receiver, sender = context.Pipe(duplex=False)
-            process = context.Process(target=_worker_main, args=(sender, config, str(Path(base_dir).resolve())))
+            process = context.Process(target=_worker_main, args=(sender, config, str(Path(base_dir).resolve()), mode))
         except Exception:
             failure = 'Hard worker could not be constructed'
         if process is not None:
@@ -608,7 +721,7 @@ def run_experiment_hard(config: dict, *, base_dir: str | Path = '.', timeout_sec
                             if payload is None:
                                 failure = 'Hard worker deadline exceeded during IPC'
                                 break
-                            report = _decode_report(payload)
+                            report = decoder(payload)
                         except (EOFError, OSError, ValueError, TypeError, UnicodeError, RecursionError):
                             failure = 'Hard worker exited without a valid report'
                             break
@@ -653,4 +766,16 @@ def run_experiment_hard(config: dict, *, base_dir: str | Path = '.', timeout_sec
         raise KeyboardInterrupt
     if cleanup_failed:
         failure = 'Hard worker cleanup could not be completed'
-    return result if result is not None and not cleanup_failed else _failed_report(config, base_dir, failure)
+    return result if result is not None and not cleanup_failed else failed_report(config, base_dir, failure)
+
+
+def run_experiment_hard(config: dict, *, base_dir: str | Path = '.', timeout_seconds=5.0) -> dict:
+    """Run the full two-arm experiment in a spawned worker under an outer deadline."""
+    config = validate_config(config)
+    return _run_hard(config, base_dir, timeout_seconds, 'experiment', _decode_report, _failed_report)
+
+
+def run_lab_hard(config: dict, *, base_dir: str | Path = '.', timeout_seconds=5.0) -> dict:
+    """Run the multi-arm lab in a spawned worker under an outer deadline."""
+    config = validate_lab_config(config)
+    return _run_hard(config, base_dir, timeout_seconds, 'lab', _decode_lab_report, _failed_lab_report)
