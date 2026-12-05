@@ -1,6 +1,10 @@
 # PlanBench SQLite
 
 [![CI](https://github.com/gedouluhui/planbench-sqlite/actions/workflows/ci.yml/badge.svg)](https://github.com/gedouluhui/planbench-sqlite/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/tag/gedouluhui/planbench-sqlite?label=release&sort=semver)](https://github.com/gedouluhui/planbench-sqlite/releases)
+[![Python](https://img.shields.io/badge/python-3.11%2B-blue)](https://github.com/gedouluhui/planbench-sqlite/blob/main/pyproject.toml)
+[![License](https://img.shields.io/github/license/gedouluhui/planbench-sqlite)](LICENSE)
+[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/gedouluhui/planbench-sqlite/badge)](https://securityscorecards.dev/viewer/?uri=github.com/gedouluhui/planbench-sqlite)
 
 **Try an index. Keep the evidence. Don't mistake a faster wrong answer for an optimization.**
 

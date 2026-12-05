@@ -1,9 +1,9 @@
 """Single-case and suite CLI; shared strict inputs and destination safety."""
 import argparse
 import json
-from pathlib import Path
 import sqlite3
 import sys
+from pathlib import Path
 
 from . import __version__
 from .demo import create_demo
@@ -27,7 +27,7 @@ def _publish(report, json_path, html_path, protected, force):
         outputs.append((Path(html_path).absolute(), renderer(report)))
     check_outputs([path for path, text in outputs], protected, force)
     write_outputs(outputs, force)
-    for path, text in outputs:
+    for path, _text in outputs:
         print('  report: ' + str(path))
 
 

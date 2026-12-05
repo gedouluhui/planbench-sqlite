@@ -6,19 +6,20 @@ deadline. Process scheduling and kernel I/O are still controlled by the OS.
 """
 from __future__ import annotations
 
-from itertools import zip_longest
 import json
 import math
 import multiprocessing
 import os
-from pathlib import Path
 import re
 import struct
 import time
+from itertools import zip_longest
+from pathlib import Path
 
 from .engine import _run_validated, new_report
 from .engine_config import MAX_LIMITS, validate_config
-from .lab import _new_report as _new_lab_report, _run_lab_validated, validate_lab_config
+from .lab import _new_report as _new_lab_report
+from .lab import _run_lab_validated, validate_lab_config
 
 _MAX_REPORT_BYTES = 4 * 1024 * 1024
 # Synchronous process creation cannot itself be interrupted. Very small budgets
@@ -337,7 +338,7 @@ def _valid_difference(value, report):
                         enumerate(zip_longest(baseline['columns'], candidate['columns'])) if x != y]
     if value['schema_change_count'] != len(expected_changes) or len(changes) > len(expected_changes):
         return False
-    for item, (index, baseline_name, candidate_name) in zip(changes, expected_changes):
+    for item, (index, baseline_name, candidate_name) in zip(changes, expected_changes, strict=False):
         if (item['column_index'] != index or item['baseline_name'] != baseline_name
                 or item['candidate_name'] != candidate_name):
             return False
@@ -493,7 +494,7 @@ def _windows_pipe_descriptor(connection):
 
 def _windows_available(handle):
     """Return bytes already available, avoiding a blocking Windows pipe read."""
-    from multiprocessing.connection import _winapi
+    from multiprocessing.connection import _winapi  # type: ignore[attr-defined]
 
     try:
         return _winapi.PeekNamedPipe(handle)[0]
@@ -505,7 +506,7 @@ def _windows_available(handle):
 
 def _windows_read(handle, size, budget):
     """Read at most size bytes with a cancellable, deadline-bounded wait."""
-    from multiprocessing.connection import _winapi
+    from multiprocessing.connection import _winapi  # type: ignore[attr-defined]
 
     overlapped, error = _winapi.ReadFile(handle, size, overlapped=True)
     if error == _winapi.ERROR_IO_PENDING:
@@ -531,7 +532,7 @@ def _recv_bytes(connection, deadline):
     descriptor, owned, windows_handle = _windows_pipe_descriptor(connection)
     try:
         if windows_handle is None:
-            os.set_blocking(descriptor, False)
+            os.set_blocking(descriptor, False)  # type: ignore[attr-defined]  # POSIX-only path
 
         def remaining():
             value = deadline - time.monotonic()
@@ -711,6 +712,7 @@ def _run_hard(config, base_dir, timeout_seconds, mode, decoder, failed_report):
             except Exception:
                 failure = 'Hard worker could not start'
             else:
+                assert sender is not None and receiver is not None
                 sender.close()
                 sender = None
                 while result is None and time.monotonic() < work_deadline:

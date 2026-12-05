@@ -1,7 +1,7 @@
 """Pure, escaped, offline HTML reports. No JavaScript or external resources."""
 
-from html import escape
 import math
+from html import escape
 
 CSS = """
 .evidence{margin:28px 0;padding:24px;background:white;border:1px solid #ced8e4;border-left:4px solid #6990b5;border-radius:5px}.evidence .metrics{grid-template-columns:repeat(auto-fit,minmax(135px,1fr))}.suite-ledger{width:100%;min-width:620px;border-collapse:collapse;font-size:14px}.suite-ledger th,.suite-ledger td{text-align:left;padding:13px 10px;border-bottom:1px solid #ced8e4;overflow-wrap:anywhere}.case-detail{padding:20px;background:white;border:1px solid #ced8e4;border-radius:5px;margin:18px 0}.case-detail>summary{font-size:17px;font-weight:650;color:#152e4b}.case-detail .tracks{margin-top:20px}.table-scroll{overflow-x:auto}html{scroll-behavior:smooth}

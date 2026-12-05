@@ -1,13 +1,12 @@
-from contextlib import closing
 import hashlib
 import json
-from pathlib import Path
 import sqlite3
 import subprocess
 import sys
 import tempfile
 import unittest
-
+from contextlib import closing
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / 'scripts' / 'make_ecommerce_fixture.py'

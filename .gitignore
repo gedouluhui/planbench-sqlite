@@ -14,3 +14,9 @@ demo-output/
 *.db
 .env
 .env.*
+
+# Local verification virtualenvs
+.venv*/
+
+# Internal planning notes
+.superpowers/

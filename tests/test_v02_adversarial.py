@@ -1,9 +1,10 @@
-from contextlib import closing
 import json
-from pathlib import Path
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
+from pathlib import Path
+
 from planbench_sqlite.engine import run_experiment
 from planbench_sqlite.suite import load_suite, run_suite
 from planbench_sqlite.suite_report import render_suite_html

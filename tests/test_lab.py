@@ -1,14 +1,14 @@
-from contextlib import closing
 import json
-from pathlib import Path
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
+from pathlib import Path
 from unittest.mock import patch
 
 try:
     from planbench_sqlite.lab import run_lab, validate_lab_config, write_lab_suite
-    from planbench_sqlite.watchdog import run_lab_hard, _decode_lab_report, _valid_lab_report
+    from planbench_sqlite.watchdog import _decode_lab_report, _valid_lab_report, run_lab_hard
 except ImportError:
     run_lab = validate_lab_config = write_lab_suite = run_lab_hard = _decode_lab_report = _valid_lab_report = None
 

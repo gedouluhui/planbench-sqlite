@@ -1,11 +1,11 @@
 import copy
-from contextlib import closing
 import hashlib
 import json
-from pathlib import Path
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
+from pathlib import Path
 
 try:
     from planbench_sqlite.engine import run_experiment

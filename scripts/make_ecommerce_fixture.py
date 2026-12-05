@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import argparse
-from datetime import date, timedelta
 import hashlib
 import json
-from pathlib import Path
 import sqlite3
+from datetime import date, timedelta
+from pathlib import Path
 
 DEFAULT_ORDERS = 1_000_000
 DEFAULT_CUSTOMERS = 10_000

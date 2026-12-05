@@ -1,14 +1,23 @@
 """Multi-arm index-recipe lab on independent clones of one SQLite snapshot."""
-from contextlib import closing
 import json
 import os
-from pathlib import Path
 import platform
 import sqlite3
+from contextlib import closing
+from pathlib import Path
 
 from . import __version__
 from .difference import describe_difference
-from .engine import BudgetExceeded, Unsupported, _backup, _Budget, _check_schema, _empty_arm, _execute, _harden
+from .engine import (
+    BudgetExceeded,
+    Unsupported,
+    _backup,
+    _Budget,
+    _check_schema,
+    _empty_arm,
+    _execute,
+    _harden,
+)
 from .engine_config import validate_config
 from .engine_values import results_equal
 

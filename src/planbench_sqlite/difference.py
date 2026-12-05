@@ -1,7 +1,7 @@
 """Bounded location/type evidence. Raw values and per-row hashes never escape."""
+import struct
 from collections import Counter
 from itertools import zip_longest
-import struct
 
 EXAMPLES_LIMIT = 10
 _TYPES = {b'N': 'NULL', b'I': 'INTEGER', b'R': 'REAL', b'T': 'TEXT', b'B': 'BLOB'}
@@ -20,9 +20,9 @@ def _cells(row):
 
 
 def _types(row):
-    types = []
+    types: list[str] = []
     count = 0
-    for name, cell in _cells(row):
+    for name, _cell in _cells(row):
         count += 1
         if len(types) < EXAMPLES_LIMIT:
             types.append(name)
@@ -30,7 +30,8 @@ def _types(row):
 
 
 def _counts(rows, check):
-    counts, first = Counter(), {}
+    counts: Counter[bytes] = Counter()
+    first: dict[bytes, int] = {}
     for index, row in enumerate(rows):
         check()
         counts[row] += 1

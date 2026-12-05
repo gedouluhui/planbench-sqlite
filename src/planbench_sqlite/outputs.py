@@ -1,14 +1,14 @@
 """Shared fail-closed destination checks and transactional report publication."""
-from contextlib import contextmanager
 import errno
 import getpass
 import hashlib
 import os
-from pathlib import Path, PureWindowsPath
 import re
 import shutil
 import stat
 import tempfile
+from contextlib import contextmanager
+from pathlib import Path, PureWindowsPath
 
 from .inputs import InputError
 from .suite import paths_alias
@@ -427,7 +427,7 @@ def _guard_base():
 def _guard_cache():
     user = getpass.getuser()
     try:
-        uid = str(os.getuid())
+        uid = str(os.getuid())  # type: ignore[attr-defined]  # POSIX-only attribute
     except AttributeError:
         uid = 'windows'
     token = hashlib.sha256((uid + '\0' + user + '\0guard-v2').encode('utf-8')).hexdigest()[:16]
@@ -471,7 +471,7 @@ def _lock_guard(descriptor):
     else:
         import fcntl
 
-        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)  # type: ignore[attr-defined]
 
 
 def _unlock_guard(descriptor):
@@ -483,7 +483,7 @@ def _unlock_guard(descriptor):
     else:
         import fcntl
 
-        fcntl.flock(descriptor, fcntl.LOCK_UN)
+        fcntl.flock(descriptor, fcntl.LOCK_UN)  # type: ignore[attr-defined]
 
 
 @contextmanager

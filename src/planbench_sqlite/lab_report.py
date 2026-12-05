@@ -37,6 +37,7 @@ def render_lab_html(report):
     baseline = arms[0] if arms else None
     rows, cards = [], []
     for index, item in enumerate(arms[1:], 1):
+        assert baseline is not None  # arms[1:] is non-empty, so a baseline exists
         anchor = 'arm-' + str(index)
         recipe = json.dumps(item.get('recipe'), ensure_ascii=False, sort_keys=True)
         rows.append('<tr><td><a href="#' + anchor + '">' + _e(item.get('id')) + '</a></td>'
