@@ -1,9 +1,9 @@
 """Validate actual sdist public documents and their relative Markdown links."""
 import posixpath
-from pathlib import Path, PurePosixPath
 import re
 import sys
 import tarfile
+from pathlib import Path, PurePosixPath
 from urllib.parse import unquote, urlsplit
 
 REQUIRED = {'README.md', 'README.zh-CN.md', 'LICENSE', 'CONTRIBUTING.md', 'CHANGELOG.md',
@@ -53,4 +53,4 @@ if __name__ == '__main__':
             print(f'{candidate.name}: {count} files; {links} relative document links verified')
     except (ValueError, OSError, tarfile.TarError) as error:
         print(str(error), file=sys.stderr)
-        raise SystemExit(1)
+        raise SystemExit(1) from error

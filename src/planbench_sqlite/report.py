@@ -1,7 +1,7 @@
 """Pure, escaped, offline HTML reports. No JavaScript or external resources."""
 
-from html import escape
 import math
+from html import escape
 
 CSS = """
 .evidence{margin:28px 0;padding:24px;background:white;border:1px solid #ced8e4;border-left:4px solid #6990b5;border-radius:5px}.evidence .metrics{grid-template-columns:repeat(auto-fit,minmax(135px,1fr))}.suite-ledger{width:100%;min-width:620px;border-collapse:collapse;font-size:14px}.suite-ledger th,.suite-ledger td{text-align:left;padding:13px 10px;border-bottom:1px solid #ced8e4;overflow-wrap:anywhere}.case-detail{padding:20px;background:white;border:1px solid #ced8e4;border-radius:5px;margin:18px 0}.case-detail>summary{font-size:17px;font-weight:650;color:#152e4b}.case-detail .tracks{margin-top:20px}.table-scroll{overflow-x:auto}html{scroll-behavior:smooth}
@@ -47,12 +47,14 @@ def _plan(nodes):
     return '<ol class="plan">' + ''.join(items) + '</ol>'
 
 
-def _track(name, arm):
+def _track(name, arm, show_timing=True):
     error = '<p class="error">' + _e(arm['error']) + '</p>' if arm.get('error') else ''
     definitions = arm.get('index_definitions') or []
     indexes = '<details><summary>Candidate index definitions</summary><pre>' + _e('\n'.join(definitions)) + '</pre></details>' if definitions else '<p class="muted">No additional indexes.</p>'
     metrics = [('Returned rows', arm.get('row_count'), False), ('Progress callbacks', arm.get('progress_calls'), False),
-               ('Encoded bytes', arm.get('result_bytes'), False), ('Instrumented seconds', arm.get('elapsed_seconds'), True)]
+               ('Encoded bytes', arm.get('result_bytes'), False)]
+    if show_timing:
+        metrics.append(('Instrumented seconds', arm.get('elapsed_seconds'), True))
     boxes = ''.join('<div class="metric"><strong>' + _e(_number(value, decimal)) + '</strong><span>' + label + '</span></div>' for label, value, decimal in metrics)
     partial = '<p class="muted">Incomplete run: counters below may be partial; no equality evidence.</p>' if arm.get('status') != 'complete' else ''
     return '<section class="track" aria-label="' + name + '"><div class="track-head"><h2 style="margin:0;font-size:21px">' + name + '</h2><small>' + _e(arm.get('status')) + '</small></div><div class="track-body">' + error + '<div class="stage"><p class="stage-label">Query input</p><pre>' + _e(arm.get('sql')) + '</pre>' + indexes + '</div><div class="stage"><p class="stage-label">SQLite execution plan</p>' + _plan(arm.get('plan', [])) + '</div><div class="stage"><p class="stage-label">Observed output</p>' + partial + '<div class="metrics">' + boxes + '</div><details><summary>Result schema and fingerprint</summary><p class="muted">Columns: ' + _e(', '.join(arm.get('columns', []))) + '</p><p class="hash">SHA-256: ' + _e(arm.get('result_sha256')) + '</p><p class="muted">The fingerprint is diagnostic. Equality uses exact typed rows, not hashes.</p></details></div></div></section>'

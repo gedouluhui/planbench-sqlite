@@ -32,6 +32,29 @@ planbench-sqlite compare case.json --json report.json --html report.html
 
 数据库路径相对于配置文件，不是命令所在目录。已有报告默认拒绝覆盖；`--force` 也不能覆盖输入数据库、配置文件及 SQLite 侧文件。JSON 与 HTML 会先全部暂存并预留备份，发布前按规范路径、inode 与输出组合获取固定数量的每用户操作系统锁；协作写入者不能重叠发布。每次替换和回滚前都会重新核对目标身份，回滚不会删除或覆盖另一个 inode。普通发布失败时两者都回滚；若回滚本身也失败，则保留名称清晰的 `*.planbench-recovery-*.bak` 恢复备份并以退出码2报错。提交后的清理失败不会把已提交报告改成失败运行。这不承诺崩溃场景下的双文件原子性，也不防御绕过锁的恶意写入者。不支持硬链接的文件系统会明确拒绝独占发布，不会静默覆盖。
 
+## 一次比较最多32个索引配方
+
+当一个查询需要评估多个索引候选时，使用 `lab`。每个 `--index` 接收与案例文件相同的普通索引对象；按位置参数顺序重复 `--param`，每个值必须是一个 JSON 标量（`17`、`1.5`、`true`、`null` 或带引号的 JSON 字符串）。
+
+```sh
+planbench-sqlite lab shop.sqlite \
+  "SELECT id, total_cents FROM orders WHERE customer_id = ? ORDER BY id" \
+  --param 17 --comparison ordered \
+  --index '{"name":"orders_customer","table":"orders","columns":["customer_id"]}' \
+  --index '{"name":"orders_customer_total","table":"orders","columns":["customer_id","total_cents"]}' \
+  --json lab.json --html lab.html --cases-dir lab-cases
+```
+
+基线与每个配方都从**同一备份快照的全新克隆**运行。每个传入配方都有有序记录，格式错误或被拒绝的配方也不会丢失。结果仍使用精确类型比较和最差状态退出码：任何臂不完整则退出2；否则只要有结果不同就退出1；只有全部完整一致才退出0。工具不按耗时排名、不选出“赢家”，也不自动推荐索引。
+
+`--cases-dir` 必须是新目录。它为每个配方写一个标准 schema-1 案例，并生成 `lab-suite.json`，便于以后复跑：
+
+```sh
+planbench-sqlite suite lab-cases/lab-suite.json --json suite.json --html suite.html
+```
+
+生成的套件按案例独立取快照；`lab` 本身则在所有臂之间共享一个快照。较大夹具可用 `--timeout`、`--max-database-bytes` 和 `--max-progress-calls` 调整有界预算。`demo --out demo-output` 现在还会写出 `lab.json`、`lab.html`、`lab-cases/` 和可运行的双配方套件。
+
 | 状态 | 退出码 | 含义 |
 |---|---:|---|
 | equivalent | 0 | 两边完整执行，列名／列数与指定方式下的类型化结果一致 |
@@ -71,7 +94,7 @@ planbench-sqlite suite demo-output/suite-inconclusive.json
 - 报告不含结果行和绑定参数，但包含 SQL 文本、SQL 中的字面量、标识符与数据库文件名。分享前请自行审查这些内容。
 - 当前是早期开发者工具；没有把本机测试包装成生产性能、真实用户或星数保证。
 
-开发测试：`python -m unittest discover -s tests -v`。详见 [精确契约](docs/CONTRACT.md)。代码与自制演示数据采用 MIT；开发由 AI 辅助，正确性以可复跑证据为准。
+开发测试：`python -m unittest discover -s tests -v`。确定性百万订单电商夹具可用 `python scripts/make_ecommerce_fixture.py .local/ecommerce/shop.sqlite` 生成；CI 会运行三个索引配方及生成的回归套件。详见 [精确契约](docs/CONTRACT.md)。代码与自制演示数据采用 MIT；开发由 AI 辅助，正确性以可复跑证据为准。
 
 ## 快速开始与支持状态
 

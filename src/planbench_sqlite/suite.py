@@ -1,17 +1,17 @@
 """Independent per-case snapshots and a complete, bounded CI outcome ledger."""
-from copy import deepcopy
-from dataclasses import dataclass
 import math
 import os
-from pathlib import Path
 import platform
 import re
 import sqlite3
 import time
+from copy import deepcopy
+from dataclasses import dataclass
+from pathlib import Path
 
 from . import __version__
 from .engine_config import DEFAULT_LIMITS, validate_config
-from .inputs import InputError, InputBudgetError, read_json
+from .inputs import InputBudgetError, InputError, read_json
 from .watchdog import run_experiment_hard
 
 
@@ -62,7 +62,8 @@ def load_suite(path):
     cases = value.get('cases')
     if type(cases) is not list or not 1 <= len(cases) <= 50:
         raise InputError('Suite must contain 1 to 50 cases')
-    seen_ids, case_paths, descriptors = set(), [], []
+    seen_ids, descriptors = set(), []
+    case_paths: list[Path] = []
     for entry in cases:
         if type(entry) is not dict or set(entry) != {'id', 'case'}:
             raise InputError('Each suite item requires exactly id and case')
