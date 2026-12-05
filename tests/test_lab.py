@@ -1,4 +1,5 @@
 import json
+import os
 import sqlite3
 import tempfile
 import unittest
@@ -214,9 +215,11 @@ class LabEngineTests(unittest.TestCase):
             # The suite records a path that must resolve to the same database from the
             # case file's directory. It is normally relative, but `os.path.relpath`
             # cannot cross Windows drives, so an absolute path is a legitimate fallback.
+            # realpath normalises both sides symmetrically, including macOS /var ->
+            # /private/var symlinks, so the comparison tests identity rather than spelling.
             recorded = Path(case['database'])
-            resolved = recorded if recorded.is_absolute() else (target / recorded).resolve()
-            self.assertEqual(resolved, self.db.resolve())
+            candidate = recorded if recorded.is_absolute() else target / recorded
+            self.assertEqual(os.path.realpath(candidate), os.path.realpath(self.db))
 
     def test_reusable_suite_refuses_existing_directory(self):
         target = self.root / 'generated'
