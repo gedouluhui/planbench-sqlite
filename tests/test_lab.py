@@ -211,7 +211,12 @@ class LabEngineTests(unittest.TestCase):
             self.assertEqual(case['baseline']['sql'], self.config['sql'])
             self.assertEqual(case['candidate']['sql'], self.config['sql'])
             self.assertEqual(len(case['candidate']['indexes']), 1)
-            self.assertEqual(Path(case['database']), Path('../shop.sqlite'))
+            # The suite records a path that must resolve to the same database from the
+            # case file's directory. It is normally relative, but `os.path.relpath`
+            # cannot cross Windows drives, so an absolute path is a legitimate fallback.
+            recorded = Path(case['database'])
+            resolved = recorded if recorded.is_absolute() else (target / recorded).resolve()
+            self.assertEqual(resolved, self.db.resolve())
 
     def test_reusable_suite_refuses_existing_directory(self):
         target = self.root / 'generated'

@@ -478,13 +478,13 @@ def _windows_pipe_descriptor(connection):
     """Return a native Windows pipe handle, or a CRT descriptor for test pipes."""
     if os.name != 'nt':
         return connection.fileno(), False, None
-    from multiprocessing.connection import PipeConnection
+    from multiprocessing.connection import PipeConnection  # type: ignore[attr-defined, unused-ignore]
 
     if not isinstance(connection, PipeConnection):
         if os.name == 'nt':
             import msvcrt
 
-            return None, False, msvcrt.get_osfhandle(connection.fileno())
+            return None, False, msvcrt.get_osfhandle(connection.fileno())  # type: ignore[attr-defined, unused-ignore]
         return connection.fileno(), False, None
     # PipeConnection owns an overlapped HANDLE, not a CRT descriptor. Windows
     # os.read/os.set_blocking cannot safely drive this handle; use the matching
@@ -532,7 +532,7 @@ def _recv_bytes(connection, deadline):
     descriptor, owned, windows_handle = _windows_pipe_descriptor(connection)
     try:
         if windows_handle is None:
-            os.set_blocking(descriptor, False)  # type: ignore[attr-defined]  # POSIX-only path
+            os.set_blocking(descriptor, False)  # type: ignore[attr-defined, unused-ignore]  # POSIX-only path
 
         def remaining():
             value = deadline - time.monotonic()
@@ -608,7 +608,7 @@ def _recv_bytes(connection, deadline):
 def _has_trailing_data(connection):
     """Distinguish actual queued bytes from the EOF readable after worker exit."""
     if os.name == 'nt':
-        from multiprocessing.connection import PipeConnection
+        from multiprocessing.connection import PipeConnection  # type: ignore[attr-defined, unused-ignore]
 
         if isinstance(connection, PipeConnection):
             try:

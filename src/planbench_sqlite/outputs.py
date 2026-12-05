@@ -195,7 +195,7 @@ def _windows_advapi():
     import ctypes
     from ctypes import wintypes
 
-    api = ctypes.WinDLL('advapi32', use_last_error=True)
+    api = ctypes.WinDLL('advapi32', use_last_error=True)  # type: ignore[attr-defined, unused-ignore]
     api.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD,
                                      ctypes.POINTER(wintypes.HANDLE)]
     api.GetTokenInformation.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p,
@@ -223,7 +223,7 @@ def _windows_user_sid():
         _fields_ = [('sid', ctypes.POINTER(ctypes.c_byte)), ('attributes', wintypes.DWORD)]
 
     api = _windows_advapi()
-    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)  # type: ignore[attr-defined, unused-ignore]
     kernel.GetCurrentProcess.restype = wintypes.HANDLE
     kernel.CloseHandle.argtypes = [wintypes.HANDLE]
     kernel.LocalFree.argtypes = [ctypes.c_void_p]
@@ -273,14 +273,14 @@ def _windows_create_private_directory(path):
     from ctypes import wintypes
 
     api, descriptor, attributes = _windows_private_security_attributes(_windows_user_sid())
-    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)  # type: ignore[attr-defined, unused-ignore]
     kernel.LocalFree.argtypes = [ctypes.c_void_p]
     kernel.CreateDirectoryW.argtypes = [wintypes.LPCWSTR, ctypes.c_void_p]
     kernel.CreateDirectoryW.restype = wintypes.BOOL
     try:
         if kernel.CreateDirectoryW(str(path), ctypes.byref(attributes)):
             return
-        error = ctypes.get_last_error()
+        error = ctypes.get_last_error()  # type: ignore[attr-defined, unused-ignore]
         if error != _WINDOWS_ERROR_ALREADY_EXISTS:
             raise _windows_unavailable()
     finally:
@@ -291,7 +291,7 @@ def _windows_handle_security(handle):
     import ctypes
 
     api = _windows_advapi()
-    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)  # type: ignore[attr-defined, unused-ignore]
     kernel.LocalFree.argtypes = [ctypes.c_void_p]
     owner = ctypes.c_void_p()
     descriptor = ctypes.c_void_p()
@@ -323,7 +323,7 @@ def _windows_handle_security(handle):
 def _windows_open_directory(path):
     import ctypes
 
-    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)  # type: ignore[attr-defined, unused-ignore]
     kernel.CreateFileW.argtypes = [ctypes.c_wchar_p, ctypes.c_uint32, ctypes.c_uint32,
                                    ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32,
                                    ctypes.c_void_p]
@@ -360,7 +360,7 @@ def _windows_handle_info(handle):
                     ('size_low', wintypes.DWORD), ('links', wintypes.DWORD),
                     ('index_high', wintypes.DWORD), ('index_low', wintypes.DWORD)]
 
-    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)  # type: ignore[attr-defined, unused-ignore]
     kernel.GetFileInformationByHandle.argtypes = [ctypes.c_void_p, ctypes.POINTER(Information)]
     kernel.CloseHandle.argtypes = [ctypes.c_void_p]
     info = Information()
@@ -385,7 +385,7 @@ def _open_windows_lock(path):
     import msvcrt
 
     api, security_descriptor, attributes = _windows_private_security_attributes(_windows_user_sid())
-    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)  # type: ignore[attr-defined, unused-ignore]
     kernel.LocalFree.argtypes = [ctypes.c_void_p]
     kernel.CloseHandle.argtypes = [ctypes.c_void_p]
     kernel.CreateFileW.argtypes = [ctypes.c_wchar_p, ctypes.c_uint32, ctypes.c_uint32,
@@ -403,7 +403,7 @@ def _open_windows_lock(path):
         info = _windows_handle_info(handle)
         _windows_require_identity(path, info, directory=False)
         try:
-            descriptor = msvcrt.open_osfhandle(handle, os.O_RDWR | os.O_NOINHERIT)
+            descriptor = msvcrt.open_osfhandle(handle, os.O_RDWR | os.O_NOINHERIT)  # type: ignore[attr-defined, unused-ignore]
         except BaseException:
             raise
         handle = None  # The CRT descriptor now owns and retains the native handle.
@@ -427,7 +427,7 @@ def _guard_base():
 def _guard_cache():
     user = getpass.getuser()
     try:
-        uid = str(os.getuid())  # type: ignore[attr-defined]  # POSIX-only attribute
+        uid = str(os.getuid())  # type: ignore[attr-defined, unused-ignore]  # POSIX-only attribute
     except AttributeError:
         uid = 'windows'
     token = hashlib.sha256((uid + '\0' + user + '\0guard-v2').encode('utf-8')).hexdigest()[:16]
@@ -439,7 +439,7 @@ def _guard_cache():
 
         if not base.exists():
             _windows_create_private_directory(base)
-        kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+        kernel = ctypes.WinDLL('kernel32', use_last_error=True)  # type: ignore[attr-defined, unused-ignore]
         kernel.CloseHandle.argtypes = [ctypes.c_void_p]
         handles = []
         try:
@@ -467,11 +467,11 @@ def _lock_guard(descriptor):
         import msvcrt
 
         os.lseek(descriptor, 0, os.SEEK_SET)
-        msvcrt.locking(descriptor, msvcrt.LK_NBLCK, 1)
+        msvcrt.locking(descriptor, msvcrt.LK_NBLCK, 1)  # type: ignore[attr-defined, unused-ignore]
     else:
         import fcntl
 
-        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)  # type: ignore[attr-defined]
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)  # type: ignore[attr-defined, unused-ignore]
 
 
 def _unlock_guard(descriptor):
@@ -479,11 +479,11 @@ def _unlock_guard(descriptor):
         import msvcrt
 
         os.lseek(descriptor, 0, os.SEEK_SET)
-        msvcrt.locking(descriptor, msvcrt.LK_UNLCK, 1)
+        msvcrt.locking(descriptor, msvcrt.LK_UNLCK, 1)  # type: ignore[attr-defined, unused-ignore]
     else:
         import fcntl
 
-        fcntl.flock(descriptor, fcntl.LOCK_UN)  # type: ignore[attr-defined]
+        fcntl.flock(descriptor, fcntl.LOCK_UN)  # type: ignore[attr-defined, unused-ignore]
 
 
 @contextmanager
