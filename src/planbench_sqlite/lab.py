@@ -235,7 +235,10 @@ def write_lab_suite(config: dict, report: dict, directory: str | Path, *, base_d
     directory.mkdir(parents=True, exist_ok=False)
     source = (Path(base_dir) / normalized['database']).resolve()
     try:
-        relative_database = os.path.relpath(source, directory)
+        # Both sides must be resolved: mixing a resolved source with an unresolved
+        # directory yields a relative path that walks through a symlink twice
+        # (macOS /var -> /private/var produced `.../private/private/var/...`).
+        relative_database = os.path.relpath(source, Path(directory).resolve())
     except ValueError:
         relative_database = str(source)
     entries = []
