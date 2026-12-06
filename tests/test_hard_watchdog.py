@@ -1,14 +1,14 @@
-from contextlib import closing
-from copy import deepcopy
 import json
-from multiprocessing.process import BaseProcess
 import os
-from pathlib import Path
 import sqlite3
 import struct
 import tempfile
 import time
 import unittest
+from contextlib import closing
+from copy import deepcopy
+from multiprocessing.process import BaseProcess
+from pathlib import Path
 from unittest.mock import patch
 
 try:

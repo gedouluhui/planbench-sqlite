@@ -1,13 +1,13 @@
 """Type-preserving row encoding and exact in-memory result comparison."""
 
-from collections import Counter
 import hashlib
 import math
 import struct
+from collections import Counter
 
 
 def encode_row(row):
-    parts = []
+    parts: list[bytes] = []
     for value in row:
         if value is None:
             tag, payload = b'N', b''

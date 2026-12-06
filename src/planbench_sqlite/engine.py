@@ -3,11 +3,11 @@
 This module is intended for trusted local databases, not hostile-file sandboxing.
 """
 
-from contextlib import closing
-from pathlib import Path
 import platform
 import sqlite3
 import time
+from contextlib import closing
+from pathlib import Path
 
 from . import __version__
 from .difference import describe_difference
@@ -80,7 +80,7 @@ def _backup(source, dest, limits):
 
     def progress(status, remaining, total):
         if budget.progress():
-            raise BudgetExceeded('Snapshot ' + budget.reason)
+            raise BudgetExceeded('Snapshot ' + (budget.reason or ''))
         if total * page_size > limits['max_database_bytes']:
             raise BudgetExceeded('Database grew beyond snapshot byte budget')
 
@@ -147,7 +147,7 @@ def _empty_arm(arm):
 
 def _execute(con, arm, limits, mode):
     result = _empty_arm(arm)
-    encoded = []
+    encoded: list[bytes] = []
     budget = None
     denied = []
     # Eponymous modules (json_each, dbstat, pragma_*) need not appear in

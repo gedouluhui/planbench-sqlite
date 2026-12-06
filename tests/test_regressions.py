@@ -1,9 +1,8 @@
-from contextlib import closing
-from copy import deepcopy
-from pathlib import Path
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
+from pathlib import Path
 from unittest.mock import patch
 
 from planbench_sqlite import engine

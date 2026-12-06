@@ -15,6 +15,14 @@ The recorded local environment is Windows x64, Python 3.12.3, SQLite 3.49.1, bui
 - CLI hard-path integration red: 1 test errored because `cli.run_experiment_hard` was absent. Green CLI module: 10 passed.
 - Guard-cache and lock hardening from `origin/main` `952cbfe` was test-first. On Linux/Python 3.11, the original implementation ran 24 publication tests with 9 failing assertions: both precreated 0777 directory levels, a symlinked guard ancestor, simulated foreign ownership of the guard root and opened lock, a symlinked lock, a 0666 lock, opened-lock identity mismatch and a named-pipe lock were accepted. The hardened implementation passed all 24 with no skips, including concurrent spawned-process publication. Windows/Python 3.12.3 red was 24 tests with 3 failures and 5 platform skips; green was 24 tests with the same 5 skips. The full hardened suite passed 132 tests on Windows with 5 POSIX-only skips and on Linux with 3 Windows-only skips.
 - Windows ownership/DACL hardening was completed after independent review. Real native tests create protected private directories, verify current-user ownership and safe ACEs, reject precreated directories and locks granting Everyone write access, and confirm an open guard directory cannot be renamed during publication. Deterministic descriptor tests reject foreign owners, null/unprotected DACLs, explicit deny/unknown ACEs, malformed/truncated ACEs and untrusted write rights. The versioned Windows cache lives under private `%LOCALAPPDATA%\\PlanBenchSQLite` rather than shared `%TEMP%`; elevated-runner owner aliases are accepted only with the same strict DACL checks. Final focused result before the private-base adjustment: 29 tests, 24 passed and 5 POSIX-only skips; full Windows suite: 137 tests with the same 5 skips.
+- Third-round lab engine tests were added before `planbench_sqlite.lab` existed. Red: 8 tests ran with 2 failures and 6 errors because the module/API was absent. Green: 8 passed, covering complete ledgers, fresh clones, exact typed rows, a real unordered-LIMIT difference, invalid-recipe precedence and the 32-recipe boundary.
+- Lab CLI tests were added before the subcommand. Red: 6 tests ran with 4 failures and 2 errors because `lab` was an invalid choice and no reports were written. Green: 6 passed, including 0/1/2 exits, malformed recipe accounting, reusable suites and source protection. The demo integration first failed because `lab.json` was absent, then passed with lab HTML and a runnable generated suite.
+- The e-commerce fixture tests were added before the generator. Red: 4 tests ran with 3 failures and 1 error because the script was absent. Green: 4 passed, including byte-identical repeated generation and integrity verification. CI workflow tests first failed for both the missing `v*` trigger and missing million-row lab job, then passed.
+- Additional red/green edge cycles covered zero-recipe baseline failure, nonfinite recipe accounting, completed lab IPC without a snapshot, and completed arms carrying invalid recipes. The hard watchdog regression suite remained green after the shared experiment/lab worker refactor.
+
+The third-round source gate ran **168 tests with no failures and 5 platform skips** on Windows/Python 3.12.3. The skips are POSIX-only permission/symlink/named-pipe checks; all lab, CLI, fixture, workflow, watchdog, publication and regression tests passed. Documentation validation passed for eight files and nine local links, Python compilation passed, workflow YAML parsed with immutable Action pins, all nine named mutations were caught, and `git diff --check` passed. The source and wheel built successfully without a version bump.
+
+The local million-row integration generated 1,000,000 orders plus 10,000 customers (1,010,000 total rows, 34,099,200 bytes, SHA-256 `11165d6157e8e7643673f05cbf0a840ceaccbf4b2d684ab2444eadfa255beaea`). Three recipes all completed as equivalent on fresh clones, and the generated three-case suite also completed as equivalent. The first run correctly demonstrated fail-closed behavior at the default progress budget; the reproducible CI command uses the explicit 50,000,000-callback and 120-second budgets.
 
 The watchdog tests use a real recursive SQLite query with a 0.75-second outer deadline and a generous five-second elapsed assertion. They also cover deterministic early exit, startup failure, pre-spawn validation, live-worker rejection, bounded shutdown/kill escalation, a real timed-out worker with a non-null exit code before return, and successful equivalence. A deterministic-clock regression first failed with a zero-second post-kill join budget; the fix splits the reserved shutdown budget between terminate and kill and reserves a meaningful final reap wait. Publication tests inject failure only at the second destination for both forced replacement and exclusive creation, verify byte-for-byte restoration/removal and no leaked transaction files, and verify named recovery retention when rollback itself fails.
 
@@ -38,6 +46,15 @@ python -m pip install build==1.5.0 setuptools==78.1.0 wheel==0.45.1
 python -m build
 python scripts/check_dist.py dist/planbench_sqlite-0.2.1.tar.gz
 python scripts/mutation_check.py
+python scripts/make_ecommerce_fixture.py .local/ecommerce/shop.sqlite
+PYTHONPATH=src python -m planbench_sqlite lab .local/ecommerce/shop.sqlite \
+  "SELECT id, total_cents, ordered_on FROM orders WHERE customer_id = ? AND status = 'paid' ORDER BY ordered_on, id" \
+  --param 42 --comparison ordered --timeout 120 --max-database-bytes 268435456 --max-progress-calls 50000000 \
+  --index '{"name":"orders_customer","table":"orders","columns":["customer_id"]}' \
+  --index '{"name":"orders_customer_status_date","table":"orders","columns":["customer_id","status","ordered_on"]}' \
+  --index '{"name":"orders_status_date","table":"orders","columns":["status","ordered_on"]}' \
+  --json .local/ecommerce/lab.json --html .local/ecommerce/lab.html --cases-dir .local/ecommerce/lab-cases
+PYTHONPATH=src python -m planbench_sqlite suite .local/ecommerce/lab-cases/lab-suite.json
 git diff --check
 ```
 

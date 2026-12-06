@@ -4,7 +4,7 @@
 
 Python 3.11 or newer is required for the native SQLite value-length limit and error codes. The bundled SQLite must implement and confirm `PRAGMA trusted_schema=OFF` (SQLite 3.31+); otherwise the experiment is refused. Optional SQLite functions may be missing from a particular build: a failed query remains an error, never an equivalent result.
 
-Inputs are trusted local ordinary SQLite files and JSON case objects. This is not a hostile-file parser sandbox. The source path is opened with a percent-encoded `mode=ro` URI. SQLite backup supplies one committed snapshot, including WAL content; two fresh in-memory clones derive from that snapshot. Connections are always closed. SQLite can manage WAL shared-memory sidecars while reading. No user SQL is executed on the source connection.
+Inputs are trusted local ordinary SQLite files and JSON case objects. This is not a hostile-file parser sandbox. The source path is opened with a percent-encoded `mode=ro` URI. SQLite backup supplies one committed snapshot, including WAL content; two or more fresh in-memory clones derive from that snapshot. Connections are always closed. SQLite can manage WAL shared-memory sidecars while reading. No user SQL is executed on the source connection.
 
 The configuration accepts exactly `schema_version`, `title`, `database`, `baseline`, `candidate`, `comparison` and `limits`. `schema_version` must be integer 1, not a boolean. Baseline accepts SQL and a positional list of JSON scalar parameters. Candidate additionally accepts up to 32 ordinary index definitions, each with name, table and a list of 1–32 nongenerated columns. Existing table/column names must match exactly. Names are quoted; no expression or partial indexes, UNIQUE constraints, index deletion or arbitrary setup SQL are supported. Index names already present cause a blocked setup.
 
@@ -41,6 +41,20 @@ All case paths and identifiable database/sidecar paths are protected before quer
 
 Each case takes its own snapshot. The execution deadline starts at run_suite and limits the effective per-phase timeout by remaining time. Each case runs through `run_experiment_hard` in a fresh spawned worker, with the remaining suite time as its outer deadline. A case returning after the deadline is marked timeout with its report discarded, and later valid cases are not_run. Invalid preflight items remain error. Preflight itself is separately byte-bounded, not subject to a hard elapsed-time watchdog. All native operation and memory limitations of the single-case engine still apply.
 
+## Lab contract (Unreleased)
+
+`run_lab(config, base_dir=...)` accepts integer `schema_version:1`, a database path, one SQL query, positional JSON scalar parameters, `comparison`, limits, and an `indexes` list of zero to 32 recipe objects. Each recipe has the same `name`, `table` and `columns` shape as a single-case candidate index. Shared input validation is identical; an invalid recipe is retained as a blocked arm instead of discarding other recipes. More than 32 recipes is invalid input.
+
+The lab opens one read-only source, takes one backup snapshot, and creates a fresh clone for the baseline and for every recipe. Candidate indexes never leak between arms or into the source. Each completed candidate is compared to the baseline with the same exact typed row, schema, multiplicity and order contract as `compare`; hashes never decide equality. If the baseline is incomplete, every candidate is inconclusive even if its own query completed.
+
+The schema-1 `kind:"lab"` report contains one ordered baseline arm followed by `index-01` through `index-32` as supplied. Every arm records its recipe, execution state, correctness outcome, reason, raw plan fields, bounded counters and difference evidence. Candidate counts and the top-level status are derived from the complete ledger: any incomplete candidate makes the lab inconclusive; otherwise any difference makes it different; only all completed matches make it equivalent. A zero-recipe lab still requires a complete baseline. No elapsed-time ranking, winner or automatic recommendation is produced.
+
+`run_lab_hard` uses the same spawned-worker deadline, bounded framing and fail-closed IPC validation as `run_experiment_hard`. Lab IPC validation checks exact report/arm keys, stable IDs, complete accounting, counts, worst-outcome status, recipe validity for completed arms, snapshot presence for completed evidence, and the existing typed difference invariants.
+
+`write_lab_suite` writes one standard schema-1 case per recipe and a `suite_version:1` manifest into a new directory. Invalid recipes remain invalid cases so the suite ledger still accounts for them. Case database paths are relative to the generated directory. The reusable suite takes an independent snapshot per case and therefore does not claim the lab's common-snapshot evidence.
+
+The CLI syntax is `planbench-sqlite lab DATABASE QUERY [--param JSON ...] [--index JSON ...] [--comparison multiset|ordered] [--cases-dir NEW_DIR]`. Parameters are bound in repeat order and omitted from reports. Malformed recipe JSON is represented as a blocked candidate; malformed parameters remain invalid lab input. Exit codes remain 0 equivalent, 1 different and 2 inconclusive/invalid input/output.
+
 ## SQL boundary
 
 The deny-by-default authorizer is installed before preparing both EXPLAIN QUERY PLAN and the actual query. It remains active during fetching. It permits SELECT/recursive SELECT, reads of known main-database ordinary tables/views/schema objects, and an explicit set of built-in functions. Unknown actions and functions return SQLITE_DENY, never SQLITE_IGNORE. Implicit virtual modules such as json_each, dbstat and pragma_* are not admitted simply because they were absent from the schema preflight.
@@ -75,7 +89,7 @@ IPC validation requires the exact schema-1 top-level, arm, equality, source, env
 
 Shutdown terminates first, then uses bounded kill escalation and reaping. If kill succeeds but the OS still has not reaped a pathological child, one final blocking join is allowed outside real-time guarantees; a worker that remains live produces sanitized cleanup-failure evidence and is never silently closed. Process scheduling, startup and kernel I/O are not real-time guarantees.
 
-The CLI `compare` uses the case's `limits.timeout_seconds` as this outer deadline; `suite` uses the remaining suite deadline for each case. The worker retains the same read-only allowlist and cooperative internal limits. Process scheduling, startup and kernel I/O are not real-time guarantees, and the watchdog is not a memory or security sandbox.
+The CLI `compare` uses the case's `limits.timeout_seconds` as this outer deadline; `suite` uses the remaining suite deadline for each case; `lab` uses its `--timeout` for the complete multi-arm worker. The worker retains the same read-only allowlist and cooperative internal limits. Process scheduling, startup and kernel I/O are not real-time guarantees, and the watchdog is not a memory or security sandbox.
 
 Query elapsed time includes instrumentation, row conversion, encoding and fingerprinting. Equality has a separate cooperative deadline inside the worker. Snapshot/index/plan setup time is not included in the query time field. No machine-independent throughput or speedup is reported.
 
@@ -85,7 +99,7 @@ Query elapsed time includes instrumentation, row conversion, encoding and finger
 
 ## Reports and errors
 
-Top-level status is `equivalent`, `different` or `inconclusive`. Per-arm status is `complete`, `blocked`, `limit` or `error`. A failed arm may retain partial counters but never a completed result fingerprint. Invalid configuration raises ValueError in the API; CLI input/output problems exit 2.
+Top-level status is `equivalent`, `different` or `inconclusive`. Per-arm status is `complete`, `blocked`, `limit` or `error`. Single-case reports retain their existing schema; suite and lab reports add `kind` while preserving the same status vocabulary. A failed arm may retain partial counters but never a completed result fingerprint. Invalid configuration raises ValueError in the API; CLI input/output problems exit 2.
 
 No raw result values, bound parameters, absolute source paths or original SQLite error strings enter reports. SQL, embedded literals, identifiers and the source basename do. Inspect those before sharing. JSON/HTML publication stages every output and reserves every backup before publishing any destination. Fixed per-user OS-backed locks guard each canonical destination, existing inode identity and the destination pair; lock slots form a fixed-size cache and are released by the OS if a writer dies. Overlapping cooperating writers fail closed rather than overlap. Backup names are exclusively reserved, collision-checked and use unambiguous short components.
 

@@ -3,11 +3,11 @@ import argparse
 import hashlib
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CASES = [
@@ -100,4 +100,4 @@ if __name__=='__main__':
         raise SystemExit(main())
     except (OSError,ValueError,subprocess.SubprocessError) as exc:
         print('Mutation verification failed: '+str(exc),file=sys.stderr)
-        raise SystemExit(2)
+        raise SystemExit(2) from exc

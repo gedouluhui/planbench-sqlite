@@ -1,10 +1,11 @@
 """Deterministic, self-generated data: no downloads, secrets or private inputs."""
 
+import json
+import sqlite3
 from contextlib import closing
 from copy import deepcopy
-import json
 from pathlib import Path
-import sqlite3
+from typing import Any
 
 
 def create_demo(directory: Path) -> Path:
@@ -15,7 +16,7 @@ def create_demo(directory: Path) -> Path:
         con.execute('CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL, total_cents INTEGER NOT NULL, status TEXT NOT NULL)')
         con.executemany('INSERT INTO orders VALUES (?,?,?,?)', ((i, (i * 37) % 997, 100 + (i * 19) % 40000, 'shipped' if i % 5 else 'pending') for i in range(20000)))
     sql = 'SELECT id, total_cents FROM orders WHERE customer_id = ? ORDER BY id'
-    case = {'schema_version': 1, 'title': 'Customer lookup / one index, same rows', 'database': 'shop.sqlite',
+    case: dict[str, Any] = {'schema_version': 1, 'title': 'Customer lookup / one index, same rows', 'database': 'shop.sqlite',
             'baseline': {'sql': sql, 'parameters': [17]},
             'candidate': {'sql': sql, 'parameters': [17], 'indexes': [{'name': 'orders_customer', 'table': 'orders', 'columns': ['customer_id']}]},
             'comparison': 'ordered'}

@@ -1,16 +1,15 @@
-from contextlib import contextmanager
 import ctypes
-from ctypes import wintypes
 import hashlib
 import multiprocessing
 import os
-from pathlib import Path
 import tempfile
 import unittest
+from contextlib import contextmanager
+from ctypes import wintypes
+from pathlib import Path
 from unittest.mock import patch
 
 from planbench_sqlite import outputs
-
 
 _GUARD_TEST_USER = 'guard-security-test-user'
 
@@ -193,7 +192,7 @@ class PublicationFailureTests(unittest.TestCase):
 
     def test_force_replacement_restores_both_originals_after_second_failure(self):
         originals = [b'old json\n', b'old html\n']
-        for path, data in zip((self.json_path, self.html_path), originals):
+        for path, data in zip((self.json_path, self.html_path), originals, strict=False):
             path.write_bytes(data)
         reports = [(self.json_path, self.new_text[0]), (self.html_path, self.new_text[1])]
         with patch.object(outputs.os, 'replace', side_effect=self.fail_second_publication(os.replace)):
@@ -256,7 +255,7 @@ class PublicationFailureTests(unittest.TestCase):
 
     def test_interrupt_before_rollback_loop_preserves_all_recovery_backups(self):
         originals = [b'old json\n', b'old html\n']
-        for path, data in zip((self.json_path, self.html_path), originals):
+        for path, data in zip((self.json_path, self.html_path), originals, strict=False):
             path.write_bytes(data)
         real_replace = os.replace
         real_identity = outputs._file_identity
@@ -291,7 +290,7 @@ class PublicationFailureTests(unittest.TestCase):
 
     def test_interrupted_rollback_preserves_recovery_backups(self):
         originals = [b'old json\n', b'old html\n']
-        for path, data in zip((self.json_path, self.html_path), originals):
+        for path, data in zip((self.json_path, self.html_path), originals, strict=False):
             path.write_bytes(data)
         real_replace = os.replace
         publication_calls = []
