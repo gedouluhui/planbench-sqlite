@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="556" height="386" viewBox="0 0 556 386" role="img" aria-label="planbench-sqlite: two query plans, one snapshot terminal recording">
+<title>planbench-sqlite: two query plans, one snapshot</title>
+<defs><style>.t{font-family:ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace;font-size:13px;white-space:pre}</style></defs>
+<rect x="0.5" y="0.5" width="555" height="385" rx="10" fill="#0d1117" stroke="#30363d"/>
+<path d="M0.5 10a10 10 0 0 1 10-10h535a10 10 0 0 1 10 10v24H0.5z" fill="#161b22"/>
+<line x1="0.5" y1="34" x2="555.5" y2="34" stroke="#30363d"/>
+<circle cx="22" cy="17.0" r="5.5" fill="#ff5f56"/>
+<circle cx="40" cy="17.0" r="5.5" fill="#ffbd2e"/>
+<circle cx="58" cy="17.0" r="5.5" fill="#27c93f"/>
+<rect x="80.9" y="8" width="394.2" height="18" rx="5" fill="#0d1117"/>
+<text class="t" x="278.0" y="21.5" fill="#6e7681" text-anchor="middle" font-size="11.5">planbench-sqlite: two query plans, one snapshot</text>
+<text class="t" x="20" y="62" fill="#3fb950">$ </text>
+<text class="t" x="35.7" y="62" fill="#f0f6fc" font-weight="600">planbench-sqlite demo --out demo-output</text>
+<text class="t" x="20" y="82" fill="#c9d1d9">EQUIVALENT: Schemas and typed rows match for this snapshot</text>
+<text class="t" x="20" y="102" fill="#c9d1d9">  baseline: complete; 20 rows; 60069 progress callbacks</text>
+<text class="t" x="20" y="122" fill="#c9d1d9">  candidate: complete; 20 rows; 133 progress callbacks</text>
+<text class="t" x="20" y="142" fill="#c9d1d9">  report: demo-output\report.json</text>
+<text class="t" x="20" y="162" fill="#c9d1d9">  report: demo-output\report.html</text>
+<text class="t" x="20" y="182" fill="#6e7681"># exit 0: two arms on one snapshot; rows and schemas must agree</text>
+<text class="t" x="20" y="202" fill="#c9d1d9"></text>
+<text class="t" x="20" y="222" fill="#3fb950">$ </text>
+<text class="t" x="35.7" y="222" fill="#f0f6fc" font-weight="600">planbench-sqlite compare demo-output/different.json</text>
+<text class="t" x="20" y="242" fill="#c9d1d9">DIFFERENT: Typed row values, multiplicity or required order differ</text>
+<text class="t" x="20" y="262" fill="#c9d1d9">  baseline: complete; 20 rows; 60069 progress callbacks</text>
+<text class="t" x="20" y="282" fill="#c9d1d9">  candidate: complete; 20 rows; 133 progress callbacks</text>
+<text class="t" x="20" y="302" fill="#c9d1d9">  bag difference: 20 missing; 20 extra rows (occurrences)</text>
+<text class="t" x="20" y="322" fill="#c9d1d9">  first differing position (zero-based): 0</text>
+<text class="t" x="20" y="342" fill="#6e7681"># exit 1: the same gate on a case whose rows really differ</text>
+<text class="t" x="20" y="362" fill="#c9d1d9"></text>
+</svg>
