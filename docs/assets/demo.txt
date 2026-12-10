@@ -1,0 +1,16 @@
+$ planbench-sqlite demo --out demo-output
+EQUIVALENT: Schemas and typed rows match for this snapshot
+  baseline: complete; 20 rows; 60069 progress callbacks
+  candidate: complete; 20 rows; 133 progress callbacks
+  report: demo-output\report.json
+  report: demo-output\report.html
+# exit 0: two arms on one snapshot; rows and schemas must agree
+
+$ planbench-sqlite compare demo-output/different.json
+DIFFERENT: Typed row values, multiplicity or required order differ
+  baseline: complete; 20 rows; 60069 progress callbacks
+  candidate: complete; 20 rows; 133 progress callbacks
+  bag difference: 20 missing; 20 extra rows (occurrences)
+  first differing position (zero-based): 0
+# exit 1: the same gate on a case whose rows really differ
+

@@ -6,6 +6,11 @@
 [![License](https://img.shields.io/github/license/gedouluhui/planbench-sqlite)](LICENSE)
 [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/gedouluhui/planbench-sqlite/badge)](https://securityscorecards.dev/viewer/?uri=github.com/gedouluhui/planbench-sqlite)
 
+
+![Recorded terminal session](docs/assets/demo.svg)
+
+*The demo runs two arms against the same SQLite snapshot: typed rows agree, and the candidate spends 133 progress callbacks where the baseline spends 60069. `compare` then exits 1 on the case whose rows genuinely differ. Paths shortened; every other character is the recorded output. Raw transcript: [docs/assets/demo.txt](docs/assets/demo.txt).*
+
 **Try an index. Keep the evidence. Don't mistake a faster wrong answer for an optimization.**
 
 PlanBench runs two queries against disposable clones of the **same SQLite snapshot**, compares their typed results, and produces one offline report containing both execution plans. It has no runtime dependencies, server, API key or telemetry.
