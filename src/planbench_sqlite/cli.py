@@ -126,7 +126,13 @@ def _suite(path, json_path=None, html_path=None, force=False):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(prog='planbench-sqlite', description='Compare SQLite queries and indexes on disposable clones. Offline; no runtime dependencies.')
+    parser = argparse.ArgumentParser(
+        prog='planbench-sqlite',
+        description='Compare SQLite queries and indexes on disposable clones. Offline; no runtime dependencies.',
+        epilog=('examples:\n'
+                '  planbench-sqlite demo --out demo-output\n'
+                '  planbench-sqlite compare case.json --out compare\n'),
+        formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--version', action='version', version=__version__)
     commands = parser.add_subparsers(dest='command', required=True)
     for name, help_text in [('compare', 'Compare two arms from a local JSON case'), ('suite', 'Run a bounded manifest of independent cases')]:
