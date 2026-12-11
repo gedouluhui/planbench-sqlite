@@ -184,14 +184,12 @@ from pathlib import Path
 from planbench_sqlite.watchdog import run_experiment_hard
 from planbench_sqlite.report import render_html
 
-
 def main():
     case_file = Path("case.json")
     case = json.loads(case_file.read_text(encoding="utf-8"))
     report = run_experiment_hard(case, base_dir=case_file.parent, timeout_seconds=5.0)
     print(report["status"])
     # render_html(report) returns escaped, standalone HTML; it does not write files.
-
 
 if __name__ == "__main__":
     main()
